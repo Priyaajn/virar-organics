@@ -33,6 +33,9 @@ import AdminProducts from "./pages/admin/AdminProducts";
 import AdminOrders from "./pages/admin/AdminOrders";
 import AdminLeads from "./pages/admin/AdminLeads";
 import AdminUsers from "./pages/admin/AdminUsers";
+import LoginSelection from "./pages/LoginSelection";
+import SalesDashboard from "./pages/sales/SalesDashboard";
+import SalesLeads from "./pages/sales/SalesLeads";
 
 function App() {
   return (
@@ -46,6 +49,13 @@ function App() {
 
             <main className="flex-1">
               <Routes>
+                <Route
+  path="/sales"
+  element={<ProtectedRoute allowedRoles={["sales"]} />}
+>
+  <Route path="dashboard" element={<SalesDashboard />} />
+  <Route path="leads" element={<SalesLeads />} />
+</Route>
                 {/* Public storefront */}
                 <Route path="/" element={<Home />} />
                 <Route path="/shop" element={<Shop />} />
@@ -59,10 +69,10 @@ function App() {
                 <Route path="/bulk-enquiry" element={<BulkEnquiry />} />
 
                 {/* Authentication */}
-                <Route path="/login" element={<CustomerLogin />} />
-                <Route path="/login/customer" element={<CustomerLogin />} />
-                <Route path="/login/admin" element={<AdminLogin />} />
-                <Route path="/login/sales" element={<SalesLogin />} />
+                <Route path="/login" element={<LoginSelection />} />
+<Route path="/login/customer" element={<CustomerLogin />} />
+<Route path="/login/admin" element={<AdminLogin />} />
+<Route path="/login/sales" element={<SalesLogin />} />
                 <Route path="/register" element={<Register />} />
 
                 {/* Customer protected routes */}

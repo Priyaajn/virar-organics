@@ -7,6 +7,7 @@ import cookieParser from "cookie-parser";
 
 import productRoutes from "./routes/productRoutes.js";
 import authRoutes from "./routes/authRoutes.js";
+import leadRoutes from "./routes/leadRoutes.js";
 
 
 const app = express();
@@ -28,6 +29,7 @@ app.use(morgan("dev"));
 // API routes
 app.use("/api/products", productRoutes);
 app.use("/api/auth", authRoutes); 
+app.use("/api/leads", leadRoutes);
 
 // Home
 app.get("/", (req, res) => {
