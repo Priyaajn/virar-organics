@@ -8,10 +8,10 @@ const connectDB = async () => {
     );
 
     console.log(
-      `MongoDB Connected Successfully: ${connection.connection.host}`
+      `MongoDB Connected: ${connection.connection.host}`
     );
   } catch (error) {
-    console.error("MongoDB Connection Failed:", error.message);
+    console.error("MongoDB Connection Error:", error.message);
     throw error;
   }
 };
