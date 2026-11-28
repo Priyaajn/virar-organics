@@ -40,6 +40,8 @@ function ProductDetails() {
 
   // Fetch product details.
   useEffect(() => {
+    let active = true;
+
     const fetchProduct = async () => {
       try {
         setLoading(true);
@@ -47,25 +49,30 @@ function ProductDetails() {
 
         const { data } = await API.get(`/products/${id}`);
 
-        const fetchedProduct = data.product || data;
-
-        // Use the latest product information from the API.
-        setProduct(fetchedProduct);
-        setQuantity(1);
+        if (active) {
+          setProduct(data.product || data);
+          setQuantity(1);
+        }
       } catch (err) {
-        setError(
-          err.response?.data?.message ||
-            "Unable to load this product."
-        );
+        if (active) {
+          setError(
+            err.response?.data?.message ||
+              "Unable to load this product."
+          );
+        }
       } finally {
-        setLoading(false);
+        if (active) setLoading(false);
       }
     };
 
     fetchProduct();
+
+    return () => {
+      active = false;
+    };
   }, [id]);
 
-  // Keep product stock updated from ShopContext after a refresh.
+  // Keep product information updated.
   useEffect(() => {
     const latestProduct = products.find(
       (item) => item._id === id
@@ -74,10 +81,7 @@ function ProductDetails() {
     if (latestProduct) {
       setProduct((previous) =>
         previous
-          ? {
-              ...previous,
-              ...latestProduct,
-            }
+          ? { ...previous, ...latestProduct }
           : latestProduct
       );
     }
@@ -86,7 +90,10 @@ function ProductDetails() {
   if (loading) {
     return (
       <div className="flex min-h-[60vh] items-center justify-center">
-        <Leaf size={38} className="animate-pulse text-green-700" />
+        <Leaf
+          size={38}
+          className="animate-pulse text-green-700"
+        />
       </div>
     );
   }
@@ -112,8 +119,13 @@ function ProductDetails() {
     );
   }
 
-  const actualStock = Math.max(0, Number(product.stock || 0));
+  // Actual database stock, used internally for validation.
+  const actualStock = Math.max(
+    0,
+    Number(product.stock || 0)
+  );
 
+  // Current quantity of this product in the cart.
   const cartQuantity = cart.reduce(
     (total, item) =>
       item._id === product._id
@@ -122,13 +134,8 @@ function ProductDetails() {
     0
   );
 
-  // Remaining stock after considering the current cart and selection.
-  const remainingStock = Math.max(
-    0,
-    actualStock - cartQuantity - quantity
-  );
-
-  const availableForSelection = Math.max(
+  // Stock available for additional cart quantities.
+  const availableStock = Math.max(
     0,
     actualStock - cartQuantity
   );
@@ -138,27 +145,32 @@ function ProductDetails() {
       item === product._id || item?._id === product._id
   );
 
+  // Quantity selector.
   const handleQuantityChange = (change) => {
     setQuantity((previous) => {
       const nextQuantity = previous + change;
 
       return Math.max(
         1,
-        Math.min(availableForSelection, nextQuantity)
+        Math.min(availableStock, nextQuantity)
       );
     });
   };
 
+  // Add selected quantity to cart.
   const handleAddToCart = () => {
-    if (!canShop) return;
+    if (!canShop || quantity < 1) return;
 
-    if (quantity > availableForSelection) {
-      return;
+    if (quantity > availableStock) return;
+
+    const result = addToCart(product, quantity);
+
+    if (result?.success) {
+      setQuantity(1);
     }
-
-    addToCart(product, quantity);
   };
 
+  // Wishlist.
   const handleWishlist = () => {
     if (!canShop) return;
 
@@ -180,17 +192,20 @@ function ProductDetails() {
         >
           <ArrowLeft size={17} />
 
-          {canShop ? "Back to Shop" : "Back to Dashboard"}
+          {canShop
+            ? "Back to Shop"
+            : "Back to Dashboard"}
         </Link>
 
         <div className="grid gap-12 rounded-3xl bg-white p-6 shadow-sm md:grid-cols-2 md:p-10">
+
           {/* PRODUCT IMAGE */}
           <div className="flex min-h-80 items-center justify-center overflow-hidden rounded-2xl bg-[#f0f3e9]">
             {product.images?.[0] ? (
               <img
                 src={product.images[0]}
                 alt={product.name}
-                className="h-full max-h-[520px] w-full object-cover"
+                className="h-full max-h-[520px] w-full object-contain"
               />
             ) : (
               <span className="text-8xl">🌿</span>
@@ -216,33 +231,22 @@ function ProductDetails() {
                 "A natural choice for your home."}
             </p>
 
-            {/* DYNAMIC STOCK DISPLAY */}
+            {/* SIMPLE STOCK STATUS */}
             <div className="mt-6">
-              {actualStock <= 0 ? (
-                <span className="inline-flex rounded-full bg-red-50 px-4 py-2 text-sm font-medium text-red-700">
-                  Currently out of stock
+              {actualStock > 0 ? (
+                <span className="inline-flex items-center gap-2 rounded-full bg-green-50 px-4 py-2 text-sm font-semibold text-green-800">
+                  <span className="h-2 w-2 rounded-full bg-green-600" />
+                  In Stock
                 </span>
-              ) : canShop ? (
-                <div className="inline-flex flex-col gap-1 rounded-xl bg-green-50 px-4 py-3">
-                  <span className="text-sm font-semibold text-green-800">
-                    {remainingStock} items available
-                  </span>
-
-                  <span className="text-xs text-green-700">
-                    {quantity} selected
-                    {cartQuantity > 0
-                      ? ` · ${cartQuantity} already in cart`
-                      : ""}
-                  </span>
-                </div>
               ) : (
-                <span className="inline-flex rounded-full bg-green-50 px-4 py-2 text-sm font-medium text-green-800">
-                  {actualStock} items available
+                <span className="inline-flex items-center gap-2 rounded-full bg-red-50 px-4 py-2 text-sm font-semibold text-red-700">
+                  <span className="h-2 w-2 rounded-full bg-red-600" />
+                  Out of Stock
                 </span>
               )}
             </div>
 
-            {/* QUANTITY AND SHOPPING */}
+            {/* CUSTOMER SHOPPING */}
             {canShop && actualStock > 0 && (
               <>
                 <div className="mt-8 flex flex-wrap items-center gap-5">
@@ -253,7 +257,9 @@ function ProductDetails() {
                   <div className="flex items-center rounded-xl border border-gray-200">
                     <button
                       type="button"
-                      onClick={() => handleQuantityChange(-1)}
+                      onClick={() =>
+                        handleQuantityChange(-1)
+                      }
                       disabled={quantity <= 1}
                       className="p-3 text-gray-600 transition hover:text-green-800 disabled:opacity-30"
                       aria-label="Decrease quantity"
@@ -267,9 +273,11 @@ function ProductDetails() {
 
                     <button
                       type="button"
-                      onClick={() => handleQuantityChange(1)}
+                      onClick={() =>
+                        handleQuantityChange(1)
+                      }
                       disabled={
-                        quantity >= availableForSelection
+                        quantity >= availableStock
                       }
                       className="p-3 text-gray-600 transition hover:text-green-800 disabled:opacity-30"
                       aria-label="Increase quantity"
@@ -282,12 +290,11 @@ function ProductDetails() {
                 <button
                   type="button"
                   onClick={handleAddToCart}
-                  disabled={availableForSelection <= 0}
+                  disabled={availableStock <= 0}
                   className="mt-8 flex w-full items-center justify-center gap-2 rounded-xl bg-[#244d35] py-4 font-semibold text-white transition hover:bg-[#183d2b] disabled:cursor-not-allowed disabled:bg-gray-400"
                 >
                   <ShoppingBag size={19} />
-
-                  {availableForSelection <= 0
+                  {availableStock <= 0
                     ? "No More Stock Available"
                     : "Add to Cart"}
                 </button>
@@ -299,7 +306,11 @@ function ProductDetails() {
                 >
                   <Heart
                     size={19}
-                    fill={isWishlisted ? "currentColor" : "none"}
+                    fill={
+                      isWishlisted
+                        ? "currentColor"
+                        : "none"
+                    }
                     className={
                       isWishlisted ? "text-red-500" : ""
                     }
@@ -331,8 +342,8 @@ function ProductDetails() {
 
                 <p className="mt-2 text-sm text-green-800">
                   You can view product information, price and
-                  inventory. Shopping and wishlist features are
-                  available only to customers.
+                  inventory. Shopping and wishlist features
+                  are available only to customers.
                 </p>
               </div>
             )}
