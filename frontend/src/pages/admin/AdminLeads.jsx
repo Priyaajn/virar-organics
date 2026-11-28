@@ -27,9 +27,15 @@ const statusColors = {
 
 const dateForInput = (value) => {
   if (!value) return "";
+
   const date = new Date(value);
+
   if (Number.isNaN(date.getTime())) return "";
-  const local = new Date(date.getTime() - date.getTimezoneOffset() * 60000);
+
+  const local = new Date(
+    date.getTime() - date.getTimezoneOffset() * 60000
+  );
+
   return local.toISOString().slice(0, 10);
 };
 
@@ -50,6 +56,7 @@ export default function AdminLeads() {
     note: "",
   });
 
+  // Fetch customer leads
   const fetchLeads = useCallback(async () => {
     try {
       setLoading(true);
@@ -69,8 +76,10 @@ export default function AdminLeads() {
       );
     } catch (error) {
       console.error("Admin leads error:", error);
+
       showToast(
-        error.response?.data?.message || "Unable to load customer leads.",
+        error.response?.data?.message ||
+          "Unable to load customer leads.",
         "error"
       );
     } finally {
@@ -82,17 +91,25 @@ export default function AdminLeads() {
     fetchLeads();
   }, [fetchLeads]);
 
+  // Calculate CRM summary counts
   const counts = useMemo(
     () => ({
       total: leads.length,
       new: leads.filter((lead) => lead.status === "New").length,
-      contacted: leads.filter((lead) => lead.status === "Contacted").length,
-      converted: leads.filter((lead) => lead.status === "Converted").length,
-      lost: leads.filter((lead) => lead.status === "Lost").length,
+      contacted: leads.filter(
+        (lead) => lead.status === "Contacted"
+      ).length,
+      converted: leads.filter(
+        (lead) => lead.status === "Converted"
+      ).length,
+      lost: leads.filter(
+        (lead) => lead.status === "Lost"
+      ).length,
     }),
     [leads]
   );
 
+  // Five CRM summary cards
   const statCards = [
     {
       title: "Total Leads",
@@ -105,6 +122,12 @@ export default function AdminLeads() {
       value: counts.new,
       icon: UserPlus,
       color: "bg-amber-50 text-amber-700",
+    },
+    {
+      title: "Contacted",
+      value: counts.contacted,
+      icon: Phone,
+      color: "bg-orange-50 text-orange-700",
     },
     {
       title: "Converted",
@@ -120,8 +143,10 @@ export default function AdminLeads() {
     },
   ];
 
+  // Open lead management modal
   const openManage = (lead) => {
     setSelected(lead);
+
     setEdit({
       status: lead.status || "New",
       followUpDate: dateForInput(lead.followUpDate),
@@ -129,8 +154,10 @@ export default function AdminLeads() {
     });
   };
 
+  // Update lead status, follow-up and notes
   const saveLead = async (event) => {
     event.preventDefault();
+
     if (!selected) return;
 
     try {
@@ -143,12 +170,16 @@ export default function AdminLeads() {
       });
 
       showToast("Lead updated successfully.", "success");
+
       setSelected(null);
+
       await fetchLeads();
     } catch (error) {
       console.error("Lead update error:", error);
+
       showToast(
-        error.response?.data?.message || "Unable to update lead.",
+        error.response?.data?.message ||
+          "Unable to update lead.",
         "error"
       );
     } finally {
@@ -158,14 +189,17 @@ export default function AdminLeads() {
 
   return (
     <div className="space-y-7">
+      {/* Page Header */}
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
           <p className="text-sm font-semibold uppercase tracking-wider text-green-800">
             Virar Organics / CRM
           </p>
+
           <h1 className="mt-2 text-3xl font-bold text-gray-900">
             Customer Leads
           </h1>
+
           <p className="mt-2 text-sm text-gray-500">
             Manage enquiries, sales progress and customer follow-ups.
           </p>
@@ -184,7 +218,8 @@ export default function AdminLeads() {
         </button>
       </div>
 
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+      {/* CRM Summary Cards */}
+      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-5">
         {statCards.map(({ title, value, icon: Icon, color }) => (
           <div
             key={title}
@@ -192,10 +227,12 @@ export default function AdminLeads() {
           >
             <div className="flex items-center justify-between">
               <p className="text-sm text-gray-500">{title}</p>
+
               <div className={`rounded-xl p-3 ${color}`}>
                 <Icon size={21} />
               </div>
             </div>
+
             <p className="mt-4 text-3xl font-bold text-gray-900">
               {loading ? "…" : value}
             </p>
@@ -203,6 +240,7 @@ export default function AdminLeads() {
         ))}
       </div>
 
+      {/* Search and Filters */}
       <section className="rounded-2xl border border-gray-100 bg-white p-5 shadow-sm">
         <div className="flex flex-col gap-4 lg:flex-row">
           <div className="relative flex-1">
@@ -210,6 +248,7 @@ export default function AdminLeads() {
               size={18}
               className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400"
             />
+
             <input
               value={search}
               onChange={(event) => setSearch(event.target.value)}
@@ -234,14 +273,18 @@ export default function AdminLeads() {
             <input
               type="checkbox"
               checked={todayOnly}
-              onChange={(event) => setTodayOnly(event.target.checked)}
+              onChange={(event) =>
+                setTodayOnly(event.target.checked)
+              }
               className="accent-green-800"
             />
+
             Today's follow-ups
           </label>
         </div>
       </section>
 
+      {/* Leads Table */}
       <section className="overflow-hidden rounded-2xl border border-gray-100 bg-white shadow-sm">
         {loading ? (
           <div className="p-12 text-center text-gray-500">
@@ -249,8 +292,15 @@ export default function AdminLeads() {
           </div>
         ) : leads.length === 0 ? (
           <div className="p-12 text-center">
-            <Users size={40} className="mx-auto mb-3 text-gray-300" />
-            <h3 className="font-semibold text-gray-800">No leads found</h3>
+            <Users
+              size={40}
+              className="mx-auto mb-3 text-gray-300"
+            />
+
+            <h3 className="font-semibold text-gray-800">
+              No leads found
+            </h3>
+
             <p className="mt-1 text-sm text-gray-500">
               Customer enquiries will appear here.
             </p>
@@ -271,15 +321,20 @@ export default function AdminLeads() {
 
               <tbody className="divide-y divide-gray-100">
                 {leads.map((lead) => (
-                  <tr key={lead._id} className="transition hover:bg-gray-50">
+                  <tr
+                    key={lead._id}
+                    className="transition hover:bg-gray-50"
+                  >
                     <td className="p-4">
                       <p className="font-semibold text-gray-900">
                         {lead.name}
                       </p>
+
                       <p className="mt-1 flex items-center gap-1 text-gray-500">
                         <Phone size={13} />
                         {lead.phone}
                       </p>
+
                       {lead.email && (
                         <p className="mt-1 flex items-center gap-1 text-gray-500">
                           <Mail size={13} />
@@ -292,6 +347,7 @@ export default function AdminLeads() {
                       <p className="font-medium text-gray-900">
                         {lead.product || "General enquiry"}
                       </p>
+
                       <p className="mt-1 max-w-xs text-gray-500">
                         {lead.message || "No message"}
                       </p>
@@ -314,9 +370,9 @@ export default function AdminLeads() {
 
                     <td className="p-4 text-gray-600">
                       {lead.followUpDate
-                        ? new Date(lead.followUpDate).toLocaleDateString(
-                            "en-IN"
-                          )
+                        ? new Date(
+                            lead.followUpDate
+                          ).toLocaleDateString("en-IN")
                         : "Not scheduled"}
                     </td>
 
@@ -336,6 +392,7 @@ export default function AdminLeads() {
         )}
       </section>
 
+      {/* Lead Management Modal */}
       {selected && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
           <form
@@ -347,9 +404,11 @@ export default function AdminLeads() {
                 <p className="text-xs font-semibold uppercase tracking-wider text-green-800">
                   CRM / Lead management
                 </p>
+
                 <h2 className="mt-2 text-xl font-bold text-gray-900">
                   {selected.name}
                 </h2>
+
                 <p className="mt-1 text-sm text-gray-500">
                   {selected.phone}
                 </p>
@@ -365,9 +424,11 @@ export default function AdminLeads() {
               </button>
             </div>
 
+            {/* Lead Status */}
             <label className="mb-2 block text-sm font-semibold text-gray-700">
               Lead status
             </label>
+
             <select
               value={edit.status}
               onChange={(event) =>
@@ -387,10 +448,12 @@ export default function AdminLeads() {
                 ))}
             </select>
 
+            {/* Follow-up Date */}
             <label className="mb-2 flex items-center gap-2 text-sm font-semibold text-gray-700">
               <CalendarDays size={16} />
               Follow-up date
             </label>
+
             <input
               type="date"
               value={edit.followUpDate}
@@ -403,10 +466,12 @@ export default function AdminLeads() {
               className="mb-5 w-full rounded-xl border border-gray-200 p-3 outline-none focus:border-green-700"
             />
 
+            {/* Notes */}
             <label className="mb-2 flex items-center gap-2 text-sm font-semibold text-gray-700">
               <MessageSquare size={16} />
               Add a note
             </label>
+
             <textarea
               rows={4}
               value={edit.note}
@@ -420,6 +485,7 @@ export default function AdminLeads() {
               className="mb-5 w-full rounded-xl border border-gray-200 p-3 outline-none focus:border-green-700"
             />
 
+            {/* Previous Notes */}
             {selected.notes?.length > 0 && (
               <div className="mb-6 rounded-xl bg-gray-50 p-4">
                 <h3 className="mb-3 font-semibold text-gray-800">
@@ -435,9 +501,12 @@ export default function AdminLeads() {
                       <p className="text-sm text-gray-700">
                         {note.text}
                       </p>
+
                       {note.addedAt && (
                         <p className="mt-1 text-xs text-gray-400">
-                          {new Date(note.addedAt).toLocaleString("en-IN")}
+                          {new Date(
+                            note.addedAt
+                          ).toLocaleString("en-IN")}
                         </p>
                       )}
                     </div>
@@ -446,6 +515,7 @@ export default function AdminLeads() {
               </div>
             )}
 
+            {/* Modal Actions */}
             <div className="flex justify-end gap-3">
               <button
                 type="button"

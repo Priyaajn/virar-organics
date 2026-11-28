@@ -11,34 +11,41 @@ import ProtectedRoute from "./components/ProtectedRoute";
 import AdminLayout from "./pages/admin/AdminLayout";
 import SalesLayout from "./pages/sales/SalesLayout";
 
+import Home from "./pages/Home";
 import Shop from "./pages/Shop";
-import Login from "./pages/Login";
+import About from "./pages/About";
+import Contact from "./pages/Contact";
+import BulkEnquiry from "./pages/BulkEnquiry";
+
 import Register from "./pages/Register";
 import ProductDetails from "./pages/ProductDetails";
 import Cart from "./pages/Cart";
 import Checkout from "./pages/Checkout";
 import MyOrders from "./pages/MyOrders";
+import Profile from "./pages/Profile";
+import Addresses from "./pages/Addresses";
+import Wishlist from "./pages/Wishlist";
 
+import LoginSelection from "./pages/auth/LoginSelection";
+import CustomerLogin from "./pages/auth/CustomerLogin";
 import AdminLogin from "./pages/auth/AdminLogin";
+import SalesLogin from "./pages/auth/SalesLogin";
+
 import AdminDashboard from "./pages/admin/AdminDashboard";
 import AdminProducts from "./pages/admin/AdminProducts";
 import AdminOrders from "./pages/admin/AdminOrders";
 import AdminLeads from "./pages/admin/AdminLeads";
 import AdminUsers from "./pages/admin/AdminUsers";
 
-import SalesLogin from "./pages/auth/SalesLogin";
 import SalesDashboard from "./pages/sales/SalesDashboard";
 import SalesLeads from "./pages/sales/SalesLeads";
-
-import Profile from "./pages/Profile";
-import Addresses from "./pages/Addresses";
-import Wishlist from "./pages/Wishlist";
 
 function AppContent() {
   const location = useLocation();
 
   const isAdminArea = location.pathname.startsWith("/admin");
   const isSalesArea = location.pathname.startsWith("/sales");
+
   const hideStoreChrome = isAdminArea || isSalesArea;
 
   return (
@@ -46,14 +53,25 @@ function AppContent() {
       {!hideStoreChrome && <Navbar />}
 
       <Routes>
-        {/* Public store routes */}
-        <Route path="/" element={<Shop />} />
-        <Route path="/login" element={<Login />} />
+        {/* Store Pages */}
+        <Route path="/" element={<Home />} />
+        <Route path="/shop" element={<Shop />} />
+        <Route path="/about" element={<About />} />
+        <Route path="/contact" element={<Contact />} />
+        <Route path="/bulk-enquiry" element={<BulkEnquiry />} />
+
+        {/* Login and Registration */}
+        <Route path="/login" element={<LoginSelection />} />
+        <Route path="/login/customer" element={<CustomerLogin />} />
+        <Route path="/login/admin" element={<AdminLogin />} />
+        <Route path="/login/sales" element={<SalesLogin />} />
         <Route path="/register" element={<Register />} />
+
+        {/* Public Product and Cart Pages */}
         <Route path="/product/:id" element={<ProductDetails />} />
         <Route path="/cart" element={<Cart />} />
 
-        {/* Customer protected routes */}
+        {/* Customer Protected Pages */}
         <Route element={<ProtectedRoute allowedRoles={["customer"]} />}>
           <Route path="/checkout" element={<Checkout />} />
           <Route path="/my-orders" element={<MyOrders />} />
@@ -62,10 +80,7 @@ function AppContent() {
           <Route path="/wishlist" element={<Wishlist />} />
         </Route>
 
-        {/* Admin login */}
-        <Route path="/login/admin" element={<AdminLogin />} />
-
-        {/* Admin protected routes */}
+        {/* Admin Protected Pages */}
         <Route
           path="/admin"
           element={<ProtectedRoute allowedRoles={["admin"]} />}
@@ -80,10 +95,7 @@ function AppContent() {
           </Route>
         </Route>
 
-        {/* Sales login */}
-        <Route path="/login/sales" element={<SalesLogin />} />
-
-        {/* Sales protected routes */}
+        {/* Sales Executive Protected Pages */}
         <Route
           path="/sales"
           element={<ProtectedRoute allowedRoles={["sales"]} />}

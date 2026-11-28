@@ -1,4 +1,3 @@
-
 import { useCallback, useEffect, useState } from "react";
 import {
   Search,
@@ -11,6 +10,7 @@ import {
   CalendarDays,
   MessageSquare,
   UserCheck,
+  XCircle,
 } from "lucide-react";
 import API from "../../services/api";
 import { useShop } from "../../context/ShopContext";
@@ -49,6 +49,7 @@ function SalesLeads() {
   const [todayOnly, setTodayOnly] = useState(false);
 
   const [selected, setSelected] = useState(null);
+
   const [edit, setEdit] = useState({
     status: "New",
     followUpDate: "",
@@ -57,6 +58,7 @@ function SalesLeads() {
 
   const [saving, setSaving] = useState(false);
 
+  // Fetch customer leads
   const fetchLeads = useCallback(async () => {
     try {
       setLoading(true);
@@ -93,6 +95,7 @@ function SalesLeads() {
     fetchLeads();
   }, [fetchLeads]);
 
+  // Open lead management modal
   const openManage = (lead) => {
     setSelected(lead);
 
@@ -103,10 +106,12 @@ function SalesLeads() {
     });
   };
 
+  // Close lead management modal
   const closeManage = () => {
     if (saving) return;
 
     setSelected(null);
+
     setEdit({
       status: "New",
       followUpDate: "",
@@ -114,6 +119,7 @@ function SalesLeads() {
     });
   };
 
+  // Save lead changes
   const saveLead = async (event) => {
     event.preventDefault();
 
@@ -139,6 +145,7 @@ function SalesLeads() {
       showToast("Customer lead updated successfully.", "success");
 
       setSelected(null);
+
       setEdit({
         status: "New",
         followUpDate: "",
@@ -159,6 +166,7 @@ function SalesLeads() {
     }
   };
 
+  // Calculate summary counts
   const counts = {
     total: leads.length,
     new: leads.filter((lead) => lead.status === "New").length,
@@ -168,7 +176,9 @@ function SalesLeads() {
     converted: leads.filter(
       (lead) => lead.status === "Converted"
     ).length,
-    lost: leads.filter((lead) => lead.status === "Lost").length,
+    lost: leads.filter(
+      (lead) => lead.status === "Lost"
+    ).length,
   };
 
   return (
@@ -220,8 +230,8 @@ function SalesLeads() {
           </div>
         )}
 
-        {/* Statistics */}
-        <div className="mb-7 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        {/* Five CRM Statistics Cards */}
+        <div className="mb-7 grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
           <StatCard
             title="Matching Leads"
             value={counts.total}
@@ -248,6 +258,13 @@ function SalesLeads() {
             value={counts.converted}
             icon={MessageSquare}
             color="bg-green-50 text-green-700"
+          />
+
+          <StatCard
+            title="Lost Leads"
+            value={counts.lost}
+            icon={XCircle}
+            color="bg-red-50 text-red-700"
           />
         </div>
 
@@ -284,22 +301,27 @@ function SalesLeads() {
             <input
               type="checkbox"
               checked={todayOnly}
-              onChange={(event) => setTodayOnly(event.target.checked)}
+              onChange={(event) =>
+                setTodayOnly(event.target.checked)
+              }
               className="h-4 w-4 accent-green-800"
             />
+
             Today's follow-ups
           </label>
         </div>
 
-        {/* Leads table */}
+        {/* Leads Table */}
         <div className="overflow-hidden rounded-2xl border border-gray-100 bg-white shadow-sm">
           <div className="flex flex-wrap items-center justify-between gap-3 border-b border-gray-100 px-5 py-4">
             <div>
               <h2 className="font-bold text-gray-900">
                 Customer Enquiries
               </h2>
+
               <p className="mt-1 text-xs text-gray-500">
-                {counts.total} matching lead{counts.total === 1 ? "" : "s"}
+                {counts.total} matching lead
+                {counts.total === 1 ? "" : "s"}
               </p>
             </div>
           </div>
@@ -367,7 +389,10 @@ function SalesLeads() {
 
                       <td className="max-w-xs px-5 py-4">
                         <p className="flex items-center gap-2 font-medium text-gray-800">
-                          <Package size={15} className="shrink-0 text-green-700" />
+                          <Package
+                            size={15}
+                            className="shrink-0 text-green-700"
+                          />
                           {lead.product || "Product enquiry"}
                         </p>
 
@@ -398,6 +423,7 @@ function SalesLeads() {
                               size={14}
                               className="text-green-700"
                             />
+
                             {new Date(
                               lead.followUpDate
                             ).toLocaleDateString("en-IN")}
@@ -466,7 +492,7 @@ function SalesLeads() {
                 </button>
               </div>
 
-              {/* Status */}
+              {/* Lead Status */}
               <label className="mb-2 block text-sm font-semibold text-gray-700">
                 Lead Status
               </label>
@@ -490,7 +516,7 @@ function SalesLeads() {
                 )}
               </select>
 
-              {/* Follow-up */}
+              {/* Follow-up Date */}
               <label className="mb-2 block text-sm font-semibold text-gray-700">
                 Schedule Follow-up
               </label>
@@ -507,7 +533,7 @@ function SalesLeads() {
                 className="mb-5 w-full rounded-xl border border-gray-200 p-3 outline-none focus:border-green-700"
               />
 
-              {/* Note */}
+              {/* Conversation Note */}
               <label className="mb-2 block text-sm font-semibold text-gray-700">
                 Add Conversation Note
               </label>
@@ -556,7 +582,7 @@ function SalesLeads() {
                 </div>
               )}
 
-              {/* Actions */}
+              {/* Modal Actions */}
               <div className="flex flex-col-reverse justify-end gap-3 border-t border-gray-100 pt-5 sm:flex-row">
                 <button
                   type="button"
@@ -583,6 +609,7 @@ function SalesLeads() {
   );
 }
 
+// Reusable Statistics Card
 function StatCard({ title, value, icon: Icon, color }) {
   return (
     <div className="rounded-2xl border border-gray-100 bg-white p-5 shadow-sm">

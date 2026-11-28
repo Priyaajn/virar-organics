@@ -135,6 +135,16 @@ const orderSchema = new mongoose.Schema(
   { timestamps: true }
 );
 
+orderSchema.index(
+  { razorpayOrderId: 1 },
+  {
+    unique: true,
+    partialFilterExpression: {
+      razorpayOrderId: { $type: "string" },
+    },
+  }
+);
+
 const Order = mongoose.model("Order", orderSchema);
 
 export default Order;
