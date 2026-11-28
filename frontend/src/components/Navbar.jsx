@@ -90,9 +90,15 @@ function Navbar() {
           to={accountPath === "/profile" ? "/" : accountPath}
           className="flex items-center gap-2"
         >
-          <div className="rounded-full bg-green-100 p-2">
-            <Leaf size={25} className="text-green-800" />
-          </div>
+          
+<div className="flex h-12 w-12 items-center justify-center overflow-hidden rounded-full bg-green-50">
+  <img
+    src="/favicon.png"
+    alt="Virar Organics Logo"
+    className="h-full w-full object-contain"
+  />
+</div>
+
 
           <div>
             <h1 className="text-xl font-bold text-green-900">

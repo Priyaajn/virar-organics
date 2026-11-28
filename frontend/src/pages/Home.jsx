@@ -25,7 +25,11 @@ function ProductImage({ product, className = "" }) {
         />
       ) : (
         <div className="flex h-full w-full items-center justify-center text-5xl text-[#829078]">
-          <Leaf size={42} strokeWidth={1.2} />
+          <img
+  src="/favicon.png"
+  alt="Virar Organics"
+  className="h-10 w-10 object-contain"
+/>
         </div>
       )}
     </div>
