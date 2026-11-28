@@ -37,6 +37,38 @@ const currency = (amount) =>
     maximumFractionDigits: 2,
   }).format(Number(amount || 0));
 
+// Only show status choices that are valid for the selected order.
+const getAvailableStatuses = (order) => {
+  if (order.orderStatus === "Cancelled" || order.orderStatus === "Delivered") {
+    return [order.orderStatus];
+  }
+
+  if (order.paymentMethod === "COD") {
+    if (order.orderStatus === "Pending") {
+      return ["Pending", "Shipped", "Cancelled"];
+    }
+    if (order.orderStatus === "Paid") {
+      // Keep support for older COD orders that were already marked Paid.
+      return ["Paid", "Shipped"];
+    }
+    if (order.orderStatus === "Shipped") {
+      return ["Shipped", "Delivered"];
+    }
+  } else {
+    if (order.orderStatus === "Pending") {
+      return ["Pending", "Cancelled"];
+    }
+    if (order.orderStatus === "Paid") {
+      return ["Paid", "Shipped"];
+    }
+    if (order.orderStatus === "Shipped") {
+      return ["Shipped", "Delivered"];
+    }
+  }
+
+  return [order.orderStatus || "Pending"];
+};
+
 export default function AdminOrders() {
   const { showToast } = useShop();
 
@@ -476,13 +508,11 @@ export default function AdminOrders() {
                     }
                     className="rounded-lg border border-gray-200 px-3 py-2 text-sm outline-none focus:border-green-700 disabled:bg-gray-100"
                   >
-                    {statuses
-                      .filter((item) => item !== "All")
-                      .map((item) => (
-                        <option key={item} value={item}>
-                          {item}
-                        </option>
-                      ))}
+                    {getAvailableStatuses(selected).map((item) => (
+                      <option key={item} value={item}>
+                        {item}
+                      </option>
+                    ))}
                   </select>
 
                   <button

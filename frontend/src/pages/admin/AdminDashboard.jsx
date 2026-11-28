@@ -11,6 +11,8 @@ import {
   CalendarClock,
   AlertTriangle,
   CheckCircle,
+  Leaf,
+  Clock3,
 } from "lucide-react";
 import API from "../../services/api";
 
@@ -38,6 +40,58 @@ const dateLabel = (value) => {
     year: "numeric",
   });
 };
+
+const statusStyle = (status) => {
+  const styles = {
+    Pending: "bg-amber-50 text-amber-700",
+    Paid: "bg-blue-50 text-blue-700",
+    Shipped: "bg-indigo-50 text-indigo-700",
+    Delivered: "bg-emerald-50 text-emerald-700",
+    Cancelled: "bg-red-50 text-red-700",
+  };
+
+  return styles[status] || "bg-gray-100 text-gray-600";
+};
+
+const leadStatusStyle = (status) => {
+  const styles = {
+    New: "bg-amber-50 text-amber-700",
+    Contacted: "bg-blue-50 text-blue-700",
+    Converted: "bg-emerald-50 text-emerald-700",
+    Lost: "bg-red-50 text-red-700",
+  };
+
+  return styles[status] || "bg-gray-100 text-gray-600";
+};
+
+function SectionHeading({ eyebrow, title, description, action }) {
+  return (
+    <div className="mb-5 flex flex-wrap items-end justify-between gap-3">
+      <div>
+        {eyebrow && (
+          <p className="mb-1.5 text-[10px] font-semibold uppercase tracking-[0.16em] text-[#829078]">
+            {eyebrow}
+          </p>
+        )}
+        <h2 className="text-lg font-semibold tracking-tight text-[#26372b]">
+          {title}
+        </h2>
+        {description && (
+          <p className="mt-1 text-xs text-gray-500">{description}</p>
+        )}
+      </div>
+      {action}
+    </div>
+  );
+}
+
+function EmptyState({ children }) {
+  return (
+    <div className="rounded-xl border border-dashed border-gray-200 bg-[#fafbf8] px-4 py-9 text-center text-sm text-gray-500">
+      {children}
+    </div>
+  );
+}
 
 export default function AdminDashboard() {
   const [orders, setOrders] = useState([]);
@@ -87,7 +141,6 @@ export default function AdminDashboard() {
     }, 30000);
 
     const handleFocus = () => fetchDashboard(true);
-
     window.addEventListener("focus", handleFocus);
 
     return () => {
@@ -157,6 +210,9 @@ export default function AdminDashboard() {
       products: products.length,
       followUps: todayFollowUps.length,
       lowStock,
+      convertedLeads: leads.filter(
+        (lead) => lead.status === "Converted"
+      ).length,
     };
   }, [orders, leads, products]);
 
@@ -187,199 +243,217 @@ export default function AdminDashboard() {
       title: "Orders Today",
       value: metrics.ordersToday,
       icon: ShoppingBag,
-      tone: "bg-blue-50 text-blue-700",
+      iconBg: "bg-[#edf2f8]",
+      iconColor: "text-[#55769a]",
+      note: "Today's purchases",
     },
     {
       title: "Monthly Revenue",
       value: money(metrics.revenue),
       icon: IndianRupee,
-      tone: "bg-green-50 text-green-700",
+      iconBg: "bg-[#eaf3eb]",
+      iconColor: "text-[#47764f]",
+      note: "Paid orders this month",
     },
     {
       title: "New Leads",
       value: metrics.newLeads,
       icon: Users,
-      tone: "bg-amber-50 text-amber-700",
+      iconBg: "bg-[#f8f0df]",
+      iconColor: "text-[#a77a32]",
+      note: "Awaiting attention",
     },
     {
       title: "Total Products",
       value: metrics.products,
       icon: Package,
-      tone: "bg-purple-50 text-purple-700",
+      iconBg: "bg-[#f0edf7]",
+      iconColor: "text-[#7966a3]",
+      note: "In your catalogue",
     },
   ];
 
   return (
-    <div className="space-y-7">
-      <div className="flex flex-wrap items-end justify-between gap-4">
+    <div className="min-w-0 space-y-6">
+      {/* Page heading */}
+      <section className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
         <div>
-          <p className="text-sm font-semibold text-green-800">
-            VIRAR ORGANICS / OVERVIEW
-          </p>
-          <h1 className="mt-1 text-3xl font-bold text-gray-900">
-            Admin Dashboard
+          <div className="mb-2 flex items-center gap-2 text-[10px] font-semibold uppercase tracking-[0.17em] text-[#829078]">
+            <Leaf size={13} />
+            Virar Organics / Overview
+          </div>
+
+          <h1 className="text-2xl font-semibold tracking-tight text-[#26372b] sm:text-3xl">
+            Dashboard
           </h1>
-          <p className="mt-2 text-gray-500">
-            Monitor store performance, orders, inventory and customer enquiries.
+
+          <p className="mt-1.5 max-w-xl text-sm leading-6 text-gray-500">
+            Here's what's happening with your store today.
           </p>
+
           {lastUpdated && (
-            <p className="mt-2 text-xs text-gray-400">
-              Last updated: {lastUpdated.toLocaleTimeString("en-IN")}
+            <p className="mt-2 flex items-center gap-1.5 text-[11px] text-gray-400">
+              <Clock3 size={12} />
+              Updated at {lastUpdated.toLocaleTimeString("en-IN")}
             </p>
           )}
         </div>
 
         <button
-          onClick={() => fetchDashboard()}
+          onClick={() => fetchDashboard(true)}
           disabled={loading || refreshing}
-          className="flex items-center gap-2 rounded-xl border border-gray-200 bg-white px-4 py-3 text-sm font-semibold text-gray-700 hover:bg-gray-50 disabled:opacity-50"
+          className="inline-flex h-10 shrink-0 items-center justify-center gap-2 rounded-xl border border-[#e4e8df] bg-white px-4 text-xs font-semibold text-[#425b46] shadow-sm transition hover:border-[#cbd8c6] hover:bg-[#f8faf6] disabled:cursor-not-allowed disabled:opacity-50"
         >
           <RefreshCw
-            size={16}
+            size={14}
             className={refreshing ? "animate-spin" : ""}
           />
-          Refresh
+          {refreshing ? "Refreshing..." : "Refresh"}
         </button>
-      </div>
+      </section>
 
       {error && (
-        <div className="flex items-center justify-between gap-3 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700">
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
           <span>{error}</span>
           <button
             onClick={() => fetchDashboard()}
-            className="shrink-0 font-semibold underline"
+            className="font-semibold underline"
           >
             Retry
           </button>
         </div>
       )}
 
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        {cards.map(({ title, value, icon: Icon, tone }) => (
+      {/* Summary cards */}
+      <section className="grid min-w-0 grid-cols-1 gap-4 sm:grid-cols-2 2xl:grid-cols-4">
+        {cards.map(({ title, value, icon: Icon, iconBg, iconColor, note }) => (
           <div
             key={title}
-            className="rounded-2xl border border-gray-100 bg-white p-5 shadow-sm"
+            className="flex min-h-[142px] min-w-0 flex-col justify-between rounded-2xl border border-[#e9ece5] bg-white p-5 shadow-[0_2px_10px_rgba(31,54,37,0.03)] transition hover:-translate-y-0.5 hover:shadow-md"
           >
-            <div className="flex items-center justify-between">
-              <p className="text-sm text-gray-500">{title}</p>
-              <div className={`rounded-xl p-3 ${tone}`}>
-                <Icon size={22} />
+            <div className="flex items-center justify-between gap-3">
+              <p className="text-[13px] font-medium text-gray-500">
+                {title}
+              </p>
+              <div
+                className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ${iconBg} ${iconColor}`}
+              >
+                <Icon size={19} strokeWidth={1.8} />
               </div>
             </div>
-            <p className="mt-4 text-3xl font-bold text-gray-900">
-              {loading ? "…" : value}
-            </p>
+
+            <div>
+              <p className="break-words text-2xl font-semibold tracking-tight text-[#26372b] sm:text-[27px]">
+                {loading ? "—" : value}
+              </p>
+              <p className="mt-1 text-[11px] text-gray-400">{note}</p>
+            </div>
           </div>
         ))}
-      </div>
+      </section>
 
-      <div className="grid gap-5 md:grid-cols-2">
-        <div className="rounded-2xl border border-gray-100 bg-white p-5 shadow-sm">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-3">
-              <div className="rounded-xl bg-purple-50 p-3 text-purple-700">
-                <CalendarClock size={21} />
-              </div>
-              <div>
-                <h2 className="font-bold text-gray-900">
-                  Today's Follow-ups
-                </h2>
-                <p className="text-xs text-gray-500">
-                  Leads requiring attention today
-                </p>
-              </div>
+      {/* Follow-up and stock alerts */}
+      <section className="grid min-w-0 grid-cols-1 gap-4 lg:grid-cols-2">
+        <div className="flex min-w-0 items-center justify-between gap-4 rounded-2xl border border-[#e9ece5] bg-white p-5 shadow-[0_2px_10px_rgba(31,54,37,0.03)]">
+          <div className="flex min-w-0 items-center gap-3">
+            <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-[#f0edf7] text-[#7966a3]">
+              <CalendarClock size={20} />
             </div>
-            <p className="text-3xl font-bold text-purple-800">
-              {loading ? "…" : metrics.followUps}
-            </p>
-          </div>
-          <Link
-            to="/admin/leads"
-            className="mt-5 flex items-center justify-between rounded-xl border border-gray-100 p-3 text-sm font-semibold text-green-800 hover:bg-green-50"
-          >
-            Manage follow-ups <ArrowUpRight size={16} />
-          </Link>
-        </div>
-
-        <div className="rounded-2xl border border-gray-100 bg-white p-5 shadow-sm">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-3">
-              <div className="rounded-xl bg-orange-50 p-3 text-orange-700">
-                <AlertTriangle size={21} />
-              </div>
-              <div>
-                <h2 className="font-bold text-gray-900">
-                  Inventory Alerts
-                </h2>
-                <p className="text-xs text-gray-500">
-                  Products with 5 or fewer units
-                </p>
-              </div>
-            </div>
-            <p className="text-3xl font-bold text-orange-700">
-              {loading ? "…" : metrics.lowStock.length}
-            </p>
-          </div>
-          <Link
-            to="/admin/products"
-            className="mt-5 flex items-center justify-between rounded-xl border border-gray-100 p-3 text-sm font-semibold text-green-800 hover:bg-green-50"
-          >
-            Manage inventory <ArrowUpRight size={16} />
-          </Link>
-        </div>
-      </div>
-
-      <div className="grid gap-5 xl:grid-cols-[1.5fr_1fr]">
-        <section className="rounded-2xl border border-gray-100 bg-white p-5 shadow-sm">
-          <div className="mb-5 flex items-center justify-between gap-3">
-            <div>
-              <h2 className="text-lg font-bold text-gray-900">
-                Recent Orders
+            <div className="min-w-0">
+              <h2 className="text-sm font-semibold text-[#26372b]">
+                Today's Follow-ups
               </h2>
-              <p className="mt-1 text-sm text-gray-500">
-                Latest customer purchases
+              <p className="mt-1 text-xs text-gray-500">
+                Leads requiring attention today
               </p>
+              <Link
+                to="/admin/leads"
+                className="mt-2 inline-flex items-center gap-1 text-xs font-semibold text-[#47764f] hover:underline"
+              >
+                Manage follow-ups <ArrowUpRight size={13} />
+              </Link>
             </div>
-            <Link
-              to="/admin/orders"
-              className="flex shrink-0 items-center gap-1 text-sm font-semibold text-green-800"
-            >
-              All orders <ArrowUpRight size={15} />
-            </Link>
           </div>
+          <p className="shrink-0 text-3xl font-semibold text-[#7966a3]">
+            {loading ? "—" : metrics.followUps}
+          </p>
+        </div>
+
+        <div className="flex min-w-0 items-center justify-between gap-4 rounded-2xl border border-[#e9ece5] bg-white p-5 shadow-[0_2px_10px_rgba(31,54,37,0.03)]">
+          <div className="flex min-w-0 items-center gap-3">
+            <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-[#fbf0e7] text-[#bd7543]">
+              <AlertTriangle size={20} />
+            </div>
+            <div className="min-w-0">
+              <h2 className="text-sm font-semibold text-[#26372b]">
+                Inventory Alerts
+              </h2>
+              <p className="mt-1 text-xs text-gray-500">
+                Products with 5 or fewer units
+              </p>
+              <Link
+                to="/admin/products"
+                className="mt-2 inline-flex items-center gap-1 text-xs font-semibold text-[#47764f] hover:underline"
+              >
+                Manage inventory <ArrowUpRight size={13} />
+              </Link>
+            </div>
+          </div>
+          <p className="shrink-0 text-3xl font-semibold text-[#bd7543]">
+            {loading ? "—" : metrics.lowStock.length}
+          </p>
+        </div>
+      </section>
+
+      {/* Orders and CRM */}
+      <section className="grid min-w-0 grid-cols-1 gap-5 xl:grid-cols-[minmax(0,1.55fr)_minmax(280px,0.85fr)]">
+        <div className="min-w-0 rounded-2xl border border-[#e9ece5] bg-white p-5 shadow-[0_2px_10px_rgba(31,54,37,0.03)] sm:p-6">
+          <SectionHeading
+            title="Recent Orders"
+            description="The latest purchases from your customers"
+            action={
+              <Link
+                to="/admin/orders"
+                className="inline-flex shrink-0 items-center gap-1 text-xs font-semibold text-[#47764f] hover:underline"
+              >
+                All orders <ArrowUpRight size={14} />
+              </Link>
+            }
+          />
 
           {loading ? (
-            <p className="py-8 text-center text-gray-500">
-              Loading orders…
-            </p>
+            <EmptyState>Loading orders...</EmptyState>
           ) : recentOrders.length === 0 ? (
-            <p className="rounded-xl bg-gray-50 p-6 text-center text-sm text-gray-500">
-              No orders yet.
-            </p>
+            <EmptyState>No orders yet.</EmptyState>
           ) : (
-            <div className="divide-y divide-gray-100">
+            <div className="divide-y divide-[#eef0eb]">
               {recentOrders.map((order) => (
                 <div
                   key={order._id}
-                  className="flex flex-wrap items-center justify-between gap-3 py-4"
+                  className="flex min-w-0 items-center justify-between gap-3 py-4 first:pt-1 last:pb-1"
                 >
                   <div className="min-w-0">
-                    <p className="truncate font-semibold text-gray-900">
+                    <p className="truncate text-[13px] font-semibold text-[#303d32]">
                       {order.orderNumber || order._id}
                     </p>
-                    <p className="mt-1 text-xs text-gray-500">
+                    <p className="mt-1 truncate text-xs text-gray-500">
                       {order.deliveryAddress?.name ||
                         order.user?.name ||
                         "Customer"}
-                      {" · "}
+                      <span className="mx-1.5 text-gray-300">·</span>
                       {dateLabel(order.createdAt)}
                     </p>
                   </div>
-                  <div className="text-right">
-                    <p className="font-semibold text-gray-900">
+
+                  <div className="shrink-0 text-right">
+                    <p className="text-sm font-semibold text-[#303d32]">
                       {money(order.totalAmount)}
                     </p>
-                    <span className="mt-1 inline-flex rounded-full bg-gray-100 px-2 py-1 text-xs text-gray-600">
+                    <span
+                      className={`mt-1.5 inline-flex rounded-full px-2.5 py-1 text-[10px] font-semibold ${statusStyle(
+                        order.orderStatus
+                      )}`}
+                    >
                       {order.orderStatus || "Pending"}
                     </span>
                   </div>
@@ -387,87 +461,116 @@ export default function AdminDashboard() {
               ))}
             </div>
           )}
-        </section>
-
-        <section className="rounded-2xl border border-gray-100 bg-white p-5 shadow-sm">
-          <h2 className="text-lg font-bold text-gray-900">
-            CRM Overview
-          </h2>
-          <p className="mt-1 text-sm text-gray-500">
-            Customer enquiry pipeline
-          </p>
-
-          <div className="mt-5 rounded-xl bg-amber-50 p-4">
-            <p className="text-sm text-amber-800">New Leads</p>
-            <p className="mt-2 text-3xl font-bold text-amber-950">
-              {loading ? "…" : metrics.newLeads}
-            </p>
-          </div>
-
-          <div className="mt-3 rounded-xl bg-green-50 p-4">
-            <p className="flex items-center gap-2 text-sm text-green-800">
-              <CheckCircle size={16} />
-              Converted Leads
-            </p>
-            <p className="mt-2 text-3xl font-bold text-green-950">
-              {loading
-                ? "…"
-                : leads.filter((lead) => lead.status === "Converted").length}
-            </p>
-          </div>
-
-          <Link
-            to="/admin/leads"
-            className="mt-5 flex items-center justify-between rounded-xl border p-3 text-sm font-semibold text-green-800 hover:bg-green-50"
-          >
-            Open CRM <ArrowUpRight size={16} />
-          </Link>
-        </section>
-      </div>
-
-      <section className="rounded-2xl border border-gray-100 bg-white p-5 shadow-sm">
-        <div className="mb-4 flex items-center justify-between gap-3">
-          <div>
-            <h2 className="text-lg font-bold text-gray-900">
-              Latest Enquiries
-            </h2>
-            <p className="mt-1 text-sm text-gray-500">
-              Bulk enquiries from your storefront
-            </p>
-          </div>
-          <Link
-            to="/admin/leads"
-            className="text-sm font-semibold text-green-800"
-          >
-            View CRM
-          </Link>
         </div>
 
+        <div className="min-w-0 rounded-2xl border border-[#e9ece5] bg-white p-5 shadow-[0_2px_10px_rgba(31,54,37,0.03)] sm:p-6">
+          <SectionHeading
+            title="CRM Overview"
+            description="Your customer enquiry pipeline"
+          />
+
+          <div className="grid grid-cols-2 gap-3">
+            <div className="rounded-xl bg-[#fbf5e8] p-4">
+              <p className="text-xs font-medium text-[#9b793f]">New Leads</p>
+              <p className="mt-2 text-3xl font-semibold text-[#725525]">
+                {loading ? "—" : metrics.newLeads}
+              </p>
+              <p className="mt-1 text-[10px] text-[#a58c62]">
+                Need attention
+              </p>
+            </div>
+
+            <div className="rounded-xl bg-[#edf5ed] p-4">
+              <p className="flex items-center gap-1.5 text-xs font-medium text-[#47764f]">
+                <CheckCircle size={14} />
+                Converted
+              </p>
+              <p className="mt-2 text-3xl font-semibold text-[#315c39]">
+                {loading ? "—" : metrics.convertedLeads}
+              </p>
+              <p className="mt-1 text-[10px] text-[#759178]">
+                Successful leads
+              </p>
+            </div>
+          </div>
+
+          <div className="mt-4 rounded-xl border border-[#edf0e9] p-4">
+            <div className="flex items-center justify-between text-xs">
+              <span className="text-gray-500">Total enquiries</span>
+              <span className="font-semibold text-[#303d32]">
+                {loading ? "—" : leads.length}
+              </span>
+            </div>
+            <div className="mt-3 h-1.5 overflow-hidden rounded-full bg-[#edf0e9]">
+              <div
+                className="h-full rounded-full bg-[#64866a]"
+                style={{
+                  width: `${
+                    leads.length
+                      ? (metrics.convertedLeads / leads.length) * 100
+                      : 0
+                  }%`,
+                }}
+              />
+            </div>
+            <p className="mt-2 text-[10px] text-gray-400">
+              Converted enquiries
+            </p>
+          </div>
+
+          <Link
+            to="/admin/leads"
+            className="mt-4 flex items-center justify-between rounded-xl bg-[#f3f6f0] px-4 py-3 text-xs font-semibold text-[#3d6846] transition hover:bg-[#eaf0e6]"
+          >
+            Open CRM <ArrowUpRight size={15} />
+          </Link>
+        </div>
+      </section>
+
+      {/* Latest enquiries */}
+      <section className="min-w-0 rounded-2xl border border-[#e9ece5] bg-white p-5 shadow-[0_2px_10px_rgba(31,54,37,0.03)] sm:p-6">
+        <SectionHeading
+          title="Latest Enquiries"
+          description="Recent bulk enquiries from your storefront"
+          action={
+            <Link
+              to="/admin/leads"
+              className="inline-flex shrink-0 items-center gap-1 text-xs font-semibold text-[#47764f] hover:underline"
+            >
+              View CRM <ArrowUpRight size={14} />
+            </Link>
+          }
+        />
+
         {loading ? (
-          <p className="py-6 text-center text-gray-500">
-            Loading enquiries…
-          </p>
+          <EmptyState>Loading enquiries...</EmptyState>
         ) : recentLeads.length === 0 ? (
-          <p className="rounded-xl bg-gray-50 p-6 text-center text-sm text-gray-500">
-            No enquiries yet.
-          </p>
+          <EmptyState>No enquiries yet.</EmptyState>
         ) : (
-          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
+          <div className="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-5">
             {recentLeads.map((lead) => (
               <div
                 key={lead._id}
-                className="rounded-xl border border-gray-100 p-4"
+                className="min-w-0 rounded-xl border border-[#edf0e9] bg-[#fdfdfa] p-4 transition hover:border-[#d8e2d4] hover:bg-white"
               >
-                <p className="truncate font-semibold text-gray-900">
-                  {lead.name}
-                </p>
-                <p className="mt-1 truncate text-sm text-gray-500">
+                <div className="flex min-w-0 items-start justify-between gap-2">
+                  <p className="truncate text-sm font-semibold text-[#303d32]">
+                    {lead.name || "Customer"}
+                  </p>
+                  <span className="shrink-0 text-[10px] text-gray-400">
+                    {dateLabel(lead.createdAt)}
+                  </span>
+                </div>
+
+                <p className="mt-2 truncate text-xs text-gray-500">
                   {lead.product || "Product enquiry"}
                 </p>
-                <p className="mt-2 text-xs text-gray-400">
-                  {dateLabel(lead.createdAt)}
-                </p>
-                <span className="mt-3 inline-flex rounded-full bg-gray-100 px-3 py-1 text-xs font-semibold text-gray-700">
+
+                <span
+                  className={`mt-4 inline-flex rounded-full px-2.5 py-1 text-[10px] font-semibold ${leadStatusStyle(
+                    lead.status || "New"
+                  )}`}
+                >
                   {lead.status || "New"}
                 </span>
               </div>

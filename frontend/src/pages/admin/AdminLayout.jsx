@@ -12,7 +12,6 @@ import {
   Menu,
   X,
   ChevronDown,
-  Settings,
   ShieldCheck,
 } from "lucide-react";
 import { useAuth } from "../../context/AuthContext";
@@ -32,13 +31,6 @@ export default function AdminLayout() {
     { name: "Team Members", path: "/admin/users", icon: UserRound },
   ];
 
-  const handleLogout = () => {
-    setProfileOpen(false);
-    setMobileOpen(false);
-    logout();
-    navigate("/login/admin", { replace: true });
-  };
-
   const initials = (user?.name || "Admin")
     .split(" ")
     .filter(Boolean)
@@ -46,31 +38,38 @@ export default function AdminLayout() {
     .map((part) => part[0].toUpperCase())
     .join("");
 
+  const handleLogout = () => {
+    setProfileOpen(false);
+    setMobileOpen(false);
+    logout();
+    navigate("/login/admin", { replace: true });
+  };
+
   const SidebarContent = () => (
-    <>
-      <div className="border-b border-white/10 px-6 py-6">
+    <div className="flex min-h-0 flex-1 flex-col">
+      <div className="border-b border-white/10 px-5 py-6">
         <div className="flex items-center gap-3">
-          <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-white/10">
-            <Store size={24} />
+          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-white/10 text-white">
+            <Store size={21} />
           </div>
-          <div>
-            <h2 className="text-lg font-bold tracking-wide">
+          <div className="min-w-0">
+            <h2 className="truncate text-base font-bold tracking-wide">
               Virar Organics
             </h2>
-            <p className="text-xs text-green-200">
+            <p className="mt-0.5 text-xs text-green-200">
               Management Portal
             </p>
           </div>
         </div>
       </div>
 
-      <div className="mx-4 mt-5 rounded-xl border border-white/10 bg-white/5 p-4">
+      <div className="mx-4 mt-5 rounded-xl bg-white/[0.07] p-3.5">
         <div className="flex items-center gap-3">
-          <div className="flex h-10 w-10 items-center justify-center rounded-full bg-[#dcebd8] font-bold text-green-900">
+          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#e4eddf] text-sm font-bold text-[#244c35]">
             {initials}
           </div>
           <div className="min-w-0">
-            <p className="truncate text-sm font-semibold">
+            <p className="truncate text-sm font-semibold text-white">
               {user?.name || "Administrator"}
             </p>
             <p className="truncate text-xs text-green-200">
@@ -78,13 +77,13 @@ export default function AdminLayout() {
             </p>
           </div>
         </div>
-        <div className="mt-3 flex items-center gap-2 text-xs text-green-200">
+        <div className="mt-3 flex items-center gap-2 border-t border-white/10 pt-3 text-[11px] text-green-200">
           <ShieldCheck size={14} />
           Administrator access
         </div>
       </div>
 
-      <div className="px-6 pb-2 pt-7 text-[10px] font-bold uppercase tracking-[0.18em] text-green-300">
+      <div className="px-5 pb-3 pt-7 text-[10px] font-semibold uppercase tracking-[0.18em] text-green-300/80">
         Workspace
       </div>
 
@@ -96,101 +95,102 @@ export default function AdminLayout() {
             end
             onClick={() => setMobileOpen(false)}
             className={({ isActive }) =>
-              `flex items-center gap-3 rounded-xl px-4 py-3 text-sm transition-all ${
+              `group flex items-center gap-3 rounded-xl px-3.5 py-3 text-[13px] transition-all duration-200 ${
                 isActive
-                  ? "bg-white font-semibold text-green-950 shadow-sm"
-                  : "text-green-50 hover:bg-white/10"
+                  ? "bg-[#f5f7f1] font-semibold text-[#244c35] shadow-sm"
+                  : "text-green-50/85 hover:bg-white/10 hover:text-white"
               }`
             }
           >
-            <Icon size={19} />
+            <Icon size={18} strokeWidth={1.9} />
             <span>{name}</span>
           </NavLink>
         ))}
       </nav>
 
-      <div className="border-t border-white/10 p-4">
+      <div className="border-t border-white/10 p-3">
         <button
           onClick={handleLogout}
-          className="flex w-full items-center gap-3 rounded-xl px-4 py-3 text-sm font-medium text-white transition hover:bg-red-500/20 hover:text-red-100"
+          className="flex w-full items-center gap-3 rounded-xl px-3.5 py-3 text-[13px] text-green-50/90 transition hover:bg-red-500/15 hover:text-white"
         >
-          <LogOut size={19} />
+          <LogOut size={18} />
           Sign out
         </button>
-        <p className="px-4 pt-2 text-[10px] text-green-300">
-          Virar Organics Admin Portal
+        <p className="px-3.5 pb-1 pt-2 text-[10px] text-green-300/70">
+          Virar Organics · Admin Portal
         </p>
       </div>
-    </>
+    </div>
   );
 
   return (
-    <div className="min-h-screen bg-[#f5f7f2] md:flex">
-      <aside className="hidden w-64 shrink-0 flex-col bg-[#244c35] text-white md:flex">
+    <div className="min-h-screen bg-[#f6f7f3] md:flex">
+      {/* Desktop sidebar */}
+      <aside className="sticky top-0 hidden h-screen w-[250px] shrink-0 flex-col bg-[#244c35] text-white md:flex">
         <SidebarContent />
       </aside>
 
+      {/* Mobile sidebar */}
       {mobileOpen && (
         <div className="fixed inset-0 z-50 flex md:hidden">
-          <aside className="flex w-[min(82vw,300px)] flex-col bg-[#244c35] text-white shadow-2xl">
-            <div className="flex justify-end p-3">
+          <aside className="flex h-full w-[min(82vw,300px)] flex-col bg-[#244c35] text-white shadow-2xl">
+            <div className="flex justify-end px-3 pt-3">
               <button
                 onClick={() => setMobileOpen(false)}
-                className="rounded-lg p-2 hover:bg-white/10"
+                className="rounded-lg p-2 text-white hover:bg-white/10"
                 aria-label="Close menu"
               >
-                <X />
+                <X size={21} />
               </button>
             </div>
             <SidebarContent />
           </aside>
 
           <button
-            className="flex-1 bg-black/50"
+            className="flex-1 bg-black/40"
             onClick={() => setMobileOpen(false)}
             aria-label="Close sidebar"
           />
         </div>
       )}
 
+      {/* Main area */}
       <div className="min-w-0 flex-1">
-        <header className="sticky top-0 z-30 flex items-center justify-between border-b border-gray-200 bg-white/95 px-4 py-3 backdrop-blur sm:px-6">
-          <div className="flex items-center gap-3">
+        <header className="sticky top-0 z-30 flex h-[72px] items-center justify-between border-b border-[#e9ebe4] bg-white/95 px-4 backdrop-blur sm:px-7">
+          <div className="flex min-w-0 items-center gap-3">
             <button
               onClick={() => setMobileOpen(true)}
               className="rounded-lg p-2 text-gray-700 hover:bg-gray-100 md:hidden"
               aria-label="Open menu"
             >
-              <Menu size={22} />
+              <Menu size={21} />
             </button>
 
-            <div>
-              <p className="text-xs font-medium text-gray-500">
-                VIRAR ORGANICS
+            <div className="min-w-0">
+              <p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-[#829078]">
+                Virar Organics
               </p>
-              <h1 className="text-base font-bold text-gray-900 sm:text-lg">
+              <h1 className="mt-0.5 truncate text-base font-semibold text-[#26372b] sm:text-lg">
                 Administration
               </h1>
             </div>
           </div>
 
-          <div className="relative">
+          <div className="relative shrink-0">
             <button
               onClick={() => setProfileOpen((open) => !open)}
-              className="flex items-center gap-2 rounded-xl border border-gray-200 p-2 hover:bg-gray-50"
+              className="flex items-center gap-2.5 rounded-xl border border-[#e9ebe4] bg-white px-2.5 py-2 transition hover:bg-[#f8f9f5]"
             >
-              <div className="flex h-9 w-9 items-center justify-center rounded-full bg-green-100 text-sm font-bold text-green-900">
+              <div className="flex h-9 w-9 items-center justify-center rounded-full bg-[#e5eee1] text-sm font-bold text-[#244c35]">
                 {initials}
               </div>
-
               <div className="hidden text-left sm:block">
-                <p className="max-w-32 truncate text-sm font-semibold text-gray-900">
+                <p className="max-w-32 truncate text-xs font-semibold text-gray-800">
                   {user?.name || "Administrator"}
                 </p>
-                <p className="text-xs text-gray-500">Admin</p>
+                <p className="mt-0.5 text-[11px] text-gray-500">Admin</p>
               </div>
-
-              <ChevronDown size={16} className="text-gray-500" />
+              <ChevronDown size={15} className="text-gray-500" />
             </button>
 
             {profileOpen && (
@@ -209,39 +209,39 @@ export default function AdminLayout() {
                     <p className="mt-1 break-all text-xs text-gray-500">
                       {user?.email}
                     </p>
-                    <span className="mt-2 inline-flex rounded-full bg-green-50 px-2 py-1 text-xs font-semibold text-green-800">
+                    <span className="mt-2 inline-flex rounded-full bg-green-50 px-2.5 py-1 text-[11px] font-semibold text-green-800">
                       Administrator
                     </span>
                   </div>
 
-                  <div className="pt-2">
-                    <button
-                      onClick={() => {
-                        setProfileOpen(false);
-                        navigate("/admin/dashboard");
-                      }}
-                      className="flex w-full items-center gap-3 rounded-lg px-3 py-2 text-sm text-gray-700 hover:bg-gray-50"
-                    >
-                      <Settings size={16} />
-                      Dashboard
-                    </button>
+                  <button
+                    onClick={() => {
+                      setProfileOpen(false);
+                      navigate("/admin/dashboard");
+                    }}
+                    className="mt-2 flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-sm text-gray-700 hover:bg-gray-50"
+                  >
+                    <LayoutDashboard size={16} />
+                    Dashboard
+                  </button>
 
-                    <button
-                      onClick={handleLogout}
-                      className="flex w-full items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium text-red-600 hover:bg-red-50"
-                    >
-                      <LogOut size={16} />
-                      Sign out
-                    </button>
-                  </div>
+                  <button
+                    onClick={handleLogout}
+                    className="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium text-red-600 hover:bg-red-50"
+                  >
+                    <LogOut size={16} />
+                    Sign out
+                  </button>
                 </div>
               </>
             )}
           </div>
         </header>
 
-        <main className="p-4 sm:p-6 lg:p-8">
-          <Outlet />
+        <main className="w-full min-w-0 px-4 py-6 sm:px-6 sm:py-7 xl:px-8">
+          <div className="mx-auto w-full max-w-[1600px] min-w-0">
+            <Outlet />
+          </div>
         </main>
       </div>
     </div>

@@ -1,8 +1,9 @@
 
 import { BrowserRouter, Routes, Route, useLocation } from "react-router-dom";
+import { CheckCircle2, AlertCircle, X } from "lucide-react";
 
 import { AuthProvider } from "./context/AuthContext";
-import { ShopProvider } from "./context/ShopContext";
+import { ShopProvider, useShop } from "./context/ShopContext";
 
 import Navbar from "./components/Navbar";
 import Footer from "./components/Footer";
@@ -40,6 +41,59 @@ import AdminUsers from "./pages/admin/AdminUsers";
 import SalesDashboard from "./pages/sales/SalesDashboard";
 import SalesLeads from "./pages/sales/SalesLeads";
 
+// Global toast notification.
+function ToastNotification() {
+  const { notification, setNotification } = useShop();
+
+  if (!notification) return null;
+
+  const isError = notification.type === "error";
+  const Icon = isError ? AlertCircle : CheckCircle2;
+
+  return (
+    <div
+      key={notification.id}
+      role="alert"
+      aria-live="polite"
+      className="fixed right-4 top-5 z-[99999] w-[calc(100%-2rem)] max-w-sm animate-in slide-in-from-top-3 duration-300"
+    >
+      <div
+        className={`flex items-start gap-3 rounded-2xl border p-4 shadow-2xl ${
+          isError
+            ? "border-red-200 bg-white text-red-800"
+            : "border-green-200 bg-white text-green-800"
+        }`}
+      >
+        <Icon
+          size={23}
+          className={`mt-0.5 shrink-0 ${
+            isError ? "text-red-600" : "text-green-600"
+          }`}
+        />
+
+        <div className="min-w-0 flex-1">
+          <p className="font-bold">
+            {isError ? "Something went wrong" : "Success!"}
+          </p>
+
+          <p className="mt-1 text-sm leading-5 text-gray-600">
+            {notification.message}
+          </p>
+        </div>
+
+        <button
+          type="button"
+          onClick={() => setNotification(null)}
+          aria-label="Close notification"
+          className="rounded-lg p-1 text-gray-400 transition hover:bg-gray-100 hover:text-gray-700"
+        >
+          <X size={18} />
+        </button>
+      </div>
+    </div>
+  );
+}
+
 function AppContent() {
   const location = useLocation();
 
@@ -50,6 +104,8 @@ function AppContent() {
 
   return (
     <>
+      <ToastNotification />
+
       {!hideStoreChrome && <Navbar />}
 
       <Routes>

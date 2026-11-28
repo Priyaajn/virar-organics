@@ -49,7 +49,13 @@ const addressToForm = (address, email = "") => ({
 });
 
 function Checkout() {
-  const { cart, cartTotal, clearCart } = useShop();
+  const {
+    cart,
+    cartTotal,
+    clearCart,
+    fetchProducts,
+  } = useShop();
+
   const { user } = useAuth();
   const navigate = useNavigate();
 
@@ -62,12 +68,14 @@ function Checkout() {
     email: user?.email || "",
   });
 
-  const [selectedAddressId, setSelectedAddressId] = useState("");
+  const [selectedAddressId, setSelectedAddressId] =
+    useState("");
+
   const [paymentMethod, setPaymentMethod] = useState("COD");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
 
-  // Automatically select the customer's default saved address.
+  // Select the customer's default saved address.
   useEffect(() => {
     if (!savedAddresses.length) {
       setSelectedAddressId("");
@@ -97,8 +105,6 @@ function Checkout() {
       [name]: value,
     }));
 
-    // If the customer edits an address manually,
-    // stop marking a saved address as selected.
     if (name !== "email") {
       setSelectedAddressId("");
     }
@@ -164,11 +170,15 @@ function Checkout() {
     return true;
   };
 
+  // COD order.
   const handleCODOrder = async () => {
     const { data } = await API.post("/orders", {
       ...getOrderData(),
       paymentMethod: "COD",
     });
+
+    // Refresh stock from MongoDB after successful order creation.
+    await fetchProducts();
 
     clearCart();
 
@@ -179,6 +189,7 @@ function Checkout() {
     });
   };
 
+  // Razorpay order.
   const handleRazorpayOrder = async () => {
     const scriptLoaded = await loadRazorpayScript();
 
@@ -198,6 +209,9 @@ function Checkout() {
         data.message || "Unable to create Razorpay order."
       );
     }
+
+    // Razorpay backend reserves stock when its order is created.
+    await fetchProducts();
 
     const options = {
       key: data.keyId,
@@ -231,14 +245,20 @@ function Checkout() {
           });
 
           if (!verification.data.success) {
-            throw new Error("Payment verification was unsuccessful.");
+            throw new Error(
+              "Payment verification was unsuccessful."
+            );
           }
+
+          // Refresh stock after successful payment verification.
+          await fetchProducts();
 
           clearCart();
 
           navigate("/my-orders", {
             state: {
-              message: "Payment successful! Your order is confirmed.",
+              message:
+                "Payment successful! Your order is confirmed.",
             },
           });
         } catch (verificationError) {
@@ -388,6 +408,7 @@ function Checkout() {
                         {address.isDefault ? " (Default)" : ""}
                       </option>
                     ))}
+
                     <option value="">
                       Enter a different address manually
                     </option>
@@ -494,7 +515,9 @@ function Checkout() {
                   name="payment"
                   value="COD"
                   checked={paymentMethod === "COD"}
-                  onChange={(e) => setPaymentMethod(e.target.value)}
+                  onChange={(e) =>
+                    setPaymentMethod(e.target.value)
+                  }
                 />
 
                 <div>
@@ -520,7 +543,9 @@ function Checkout() {
                   name="payment"
                   value="RAZORPAY"
                   checked={paymentMethod === "RAZORPAY"}
-                  onChange={(e) => setPaymentMethod(e.target.value)}
+                  onChange={(e) =>
+                    setPaymentMethod(e.target.value)
+                  }
                 />
 
                 <div>

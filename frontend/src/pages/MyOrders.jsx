@@ -32,15 +32,14 @@ function MyOrders() {
     location.state?.message || ""
   );
 
-  const fetchOrders = useCallback(async () => {
+  // Fetch order history. Silent refreshes keep the page visible while
+  // checking for status changes made by the admin.
+  const fetchOrders = useCallback(async ({ silent = false } = {}) => {
     try {
-      setLoading(true);
+      if (!silent) setLoading(true);
       setError("");
 
-      const { data } = await API.get(
-        "/orders/my-orders"
-      );
-
+      const { data } = await API.get("/orders/my-orders");
       setOrders(data.orders || []);
     } catch (err) {
       setError(
@@ -48,12 +47,26 @@ function MyOrders() {
           "Unable to load your orders."
       );
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   }, []);
 
   useEffect(() => {
     fetchOrders();
+  }, [fetchOrders]);
+
+  // Refresh order status every 20 seconds and when the customer returns
+  // to this browser tab. No full-page loading spinner during silent refresh.
+  useEffect(() => {
+    const refreshSilently = () => fetchOrders({ silent: true });
+    const intervalId = window.setInterval(refreshSilently, 20000);
+
+    window.addEventListener("focus", refreshSilently);
+
+    return () => {
+      window.clearInterval(intervalId);
+      window.removeEventListener("focus", refreshSilently);
+    };
   }, [fetchOrders]);
 
   // Cancel order and refresh both order history and product stock.
@@ -312,10 +325,9 @@ function MyOrders() {
 
             const StatusIcon = config.icon;
 
-            const canCancel = [
-              "Pending",
-              "Paid",
-            ].includes(status);
+            // The cancellation endpoint only permits orders that are still Pending.
+            // Paid online orders and shipped orders cannot be cancelled here.
+            const canCancel = status === "Pending";
 
             return (
               <article
@@ -430,6 +442,66 @@ function MyOrders() {
                     )}
                   </div>
                 </div>
+
+                {/* Delivery progress */}
+                {status !== "Cancelled" && (() => {
+                  const isCOD = order.paymentMethod === "COD";
+                  const steps = isCOD
+                    ? ["Order placed", "Shipped", "Delivered"]
+                    : ["Order placed", "Payment confirmed", "Shipped", "Delivered"];
+
+                  const currentStep =
+                    status === "Delivered"
+                      ? steps.length - 1
+                      : status === "Shipped"
+                      ? (isCOD ? 1 : 2)
+                      : status === "Paid"
+                      ? 1
+                      : 0;
+
+                  return (
+                    <div className="border-t border-green-50 bg-white px-5 py-6 sm:px-7">
+                      <div className="mb-5 flex flex-wrap items-center justify-between gap-2">
+                        <h4 className="flex items-center gap-2 text-sm font-bold text-[#193e2b]">
+                          <Truck size={17} className="text-green-700" />
+                          Delivery Progress
+                        </h4>
+                        <span className="text-xs font-medium text-gray-500">
+                          {isCOD
+                            ? "Cash on Delivery"
+                            : "Online payment"}
+                        </span>
+                      </div>
+
+                      <div className="grid gap-3 sm:grid-cols-4">
+                        {steps.map((step, index) => {
+                          const completed = index <= currentStep;
+                          return (
+                            <div key={step} className="flex items-center gap-3 sm:flex-col sm:items-start sm:gap-2">
+                              <div className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-xs font-bold ${completed ? "bg-green-700 text-white" : "bg-gray-100 text-gray-400"}`}>
+                                {completed ? <CheckCircle size={16} /> : index + 1}
+                              </div>
+                              <div>
+                                <p className={`text-xs font-semibold ${completed ? "text-green-800" : "text-gray-400"}`}>
+                                  {step}
+                                </p>
+                                {index === currentStep && status !== "Delivered" && (
+                                  <p className="mt-1 text-[11px] text-gray-500">Current stage</p>
+                                )}
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+
+                      {isCOD && status !== "Delivered" && (
+                        <p className="mt-4 text-xs text-gray-500">
+                          Payment is collected on delivery. Your payment status will update to Paid when the order is marked Delivered.
+                        </p>
+                      )}
+                    </div>
+                  );
+                })()}
 
                 {/* Payment and delivery details */}
                 <div className="grid gap-5 border-t border-green-50 bg-[#fcfdf9] p-5 sm:grid-cols-2 sm:p-7">

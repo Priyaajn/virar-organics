@@ -4,9 +4,11 @@ import mongoose from "mongoose";
 import Order from "../models/Order.js";
 import Product from "../models/Product.js";
 
+// Generate a unique-looking order reference.
 const generateOrderNumber = () =>
   `VO-${Date.now()}-${crypto.randomBytes(3).toString("hex").toUpperCase()}`;
 
+// Delivery address validation.
 const requiredAddressFields = [
   "name",
   "phone",
@@ -32,7 +34,22 @@ const validateAddress = (address) => {
   return null;
 };
 
-// Create a COD order. Stock reservations and order creation are one transaction.
+// Normalize product IDs from cart items.
+const getProductId = (item) => {
+  const product = item.product;
+
+  return String(
+    item.productId ||
+      (typeof product === "object" ? product?._id : product) ||
+      ""
+  ).trim();
+};
+
+// ======================================================
+// CUSTOMER: CREATE COD ORDER
+// Stock is deducted only when the order is created.
+// MongoDB transaction rolls back stock if order creation fails.
+// ======================================================
 export const createOrder = async (req, res) => {
   const { items, deliveryAddress, paymentMethod } = req.body;
 
@@ -59,10 +76,11 @@ export const createOrder = async (req, res) => {
     });
   }
 
+  // Combine duplicate products in the cart.
   const quantities = new Map();
 
   for (const item of items) {
-    const productId = String(item.productId || item.product || "").trim();
+    const productId = getProductId(item);
     const quantity = Number(item.quantity);
 
     if (!mongoose.Types.ObjectId.isValid(productId)) {
@@ -91,17 +109,19 @@ export const createOrder = async (req, res) => {
     quantities.set(productId, nextQuantity);
   }
 
-  const session = await mongoose.startSession();
-  let createdOrder = null;
-  let orderError = null;
+  let session;
 
   try {
+    session = await mongoose.startSession();
+
+    let createdOrder = null;
+
     await session.withTransaction(async () => {
       const orderItems = [];
       let subtotal = 0;
 
       for (const [productId, quantity] of quantities.entries()) {
-        // Reserve only when the product is active and enough stock remains.
+        // Atomic stock deduction: succeeds only if enough stock exists.
         const product = await Product.findOneAndUpdate(
           {
             _id: productId,
@@ -125,26 +145,36 @@ export const createOrder = async (req, res) => {
             throw new Error("One or more products are unavailable.");
           }
 
-          throw new Error(`Insufficient stock for ${existingProduct.name}.`);
+          throw new Error(
+            `Insufficient stock for ${existingProduct.name}. Available stock: ${existingProduct.stock}.`
+          );
+        }
+
+        const price = Number(product.price);
+
+        if (!Number.isFinite(price) || price < 0) {
+          throw new Error(`Invalid price for ${product.name}.`);
         }
 
         orderItems.push({
           product: product._id,
           name: product.name,
           image: product.images?.[0] || "",
-          price: product.price,
+          price,
           quantity,
         });
 
-        subtotal += product.price * quantity;
+        subtotal += price * quantity;
       }
 
       subtotal = Math.round((subtotal + Number.EPSILON) * 100) / 100;
-      const shippingFee = subtotal >= 999 ? 0 : 50;
-      const totalAmount = Math.round(
-        (subtotal + shippingFee + Number.EPSILON) * 100
-      ) / 100;
 
+      const shippingFee = subtotal >= 999 ? 0 : 50;
+
+      const totalAmount =
+        Math.round((subtotal + shippingFee + Number.EPSILON) * 100) / 100;
+
+      // Create order in the same transaction as stock deduction.
       const orders = await Order.create(
         [
           {
@@ -174,23 +204,31 @@ export const createOrder = async (req, res) => {
       order: createdOrder,
     });
   } catch (error) {
-    orderError = error;
-    console.error("Create order failed:", orderError);
+    console.error("Create COD order failed:", error);
 
-    return res.status(400).json({
+    const isStockError =
+      error.message.includes("Insufficient stock") ||
+      error.message.includes("unavailable");
+
+    return res.status(isStockError ? 409 : 400).json({
       success: false,
-      message: orderError.message || "Unable to place order.",
+      message: error.message || "Unable to place order.",
     });
   } finally {
-    await session.endSession();
+    if (session) {
+      await session.endSession();
+    }
   }
 };
 
-// Get logged-in customer's orders.
+// ======================================================
+// CUSTOMER: GET OWN ORDERS
+// ======================================================
 export const getMyOrders = async (req, res) => {
   try {
-    const orders = await Order.find({ user: req.user._id })
-      .sort({ createdAt: -1 });
+    const orders = await Order.find({
+      user: req.user._id,
+    }).sort({ createdAt: -1 });
 
     return res.status(200).json({
       success: true,
@@ -207,7 +245,9 @@ export const getMyOrders = async (req, res) => {
   }
 };
 
-// Admin: Get all customer orders.
+// ======================================================
+// ADMIN: GET ALL ORDERS
+// ======================================================
 export const getAllOrders = async (req, res) => {
   try {
     const orders = await Order.find()
@@ -229,9 +269,12 @@ export const getAllOrders = async (req, res) => {
   }
 };
 
-// Cancel an order and restore stock exactly once, in the same transaction.
+// ======================================================
+// INTERNAL: CANCEL ORDER AND RESTORE STOCK EXACTLY ONCE
+// ======================================================
 const cancelOrderAndRestoreStock = async (orderId, userId = null) => {
   const session = await mongoose.startSession();
+
   let cancelledOrder = null;
 
   try {
@@ -248,7 +291,7 @@ const cancelOrderAndRestoreStock = async (orderId, userId = null) => {
         filter.user = userId;
       }
 
-      // Claim the cancellation and stock restoration atomically.
+      // Claim the order first. A second cancellation cannot claim it.
       const claimedOrder = await Order.findOneAndUpdate(
         filter,
         {
@@ -269,10 +312,15 @@ const cancelOrderAndRestoreStock = async (orderId, userId = null) => {
         );
       }
 
+      // Restore every product's reserved quantity.
       for (const item of claimedOrder.items) {
         const result = await Product.updateOne(
           { _id: item.product },
-          { $inc: { stock: item.quantity } },
+          {
+            $inc: {
+              stock: item.quantity,
+            },
+          },
           { session }
         );
 
@@ -292,7 +340,9 @@ const cancelOrderAndRestoreStock = async (orderId, userId = null) => {
   }
 };
 
-// Customer: Cancel own order.
+// ======================================================
+// CUSTOMER: CANCEL OWN PENDING ORDER
+// ======================================================
 export const cancelMyOrder = async (req, res) => {
   try {
     if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
@@ -326,7 +376,13 @@ export const cancelMyOrder = async (req, res) => {
   }
 };
 
-// Admin: Update order status.
+// ======================================================
+// ADMIN: UPDATE ORDER STATUS
+// COD: Pending -> Shipped -> Delivered
+// COD payment becomes Paid on delivery.
+// RAZORPAY: Pending -> Paid -> Shipped -> Delivered
+// Razorpay Paid status must come from verified payment.
+// ======================================================
 export const updateOrderStatus = async (req, res) => {
   try {
     const { status } = req.body;
@@ -362,6 +418,7 @@ export const updateOrderStatus = async (req, res) => {
       });
     }
 
+    // Cancellation uses the transactional stock-restoration function.
     if (status === "Cancelled") {
       const cancelledOrder = await cancelOrderAndRestoreStock(order._id);
 
@@ -379,24 +436,38 @@ export const updateOrderStatus = async (req, res) => {
       });
     }
 
-    const transitions = {
-      Pending: ["Paid"],
-      Paid: ["Shipped"],
-      Shipped: ["Delivered"],
-      Delivered: [],
-    };
+    // Repeating the current status is harmless.
+    if (status === order.orderStatus) {
+      return res.status(200).json({
+        success: true,
+        message: "Order status is already up to date.",
+        order,
+      });
+    }
 
-    if (
-      status !== order.orderStatus &&
-      !transitions[order.orderStatus]?.includes(status)
-    ) {
+    const transitions =
+      order.paymentMethod === "COD"
+        ? {
+            Pending: ["Shipped"],
+            Paid: ["Shipped"],
+            Shipped: ["Delivered"],
+            Delivered: [],
+          }
+        : {
+            Pending: ["Paid"],
+            Paid: ["Shipped"],
+            Shipped: ["Delivered"],
+            Delivered: [],
+          };
+
+    if (!transitions[order.orderStatus]?.includes(status)) {
       return res.status(400).json({
         success: false,
         message: `Cannot change order status from ${order.orderStatus} to ${status}.`,
       });
     }
 
-    // Razorpay payments must only be marked Paid by verified checkout/webhook.
+    // Razorpay orders can only become Paid after verification.
     if (
       status === "Paid" &&
       order.paymentMethod === "RAZORPAY" &&
@@ -404,21 +475,47 @@ export const updateOrderStatus = async (req, res) => {
     ) {
       return res.status(409).json({
         success: false,
-        message: "Razorpay payments can only be marked Paid after payment verification.",
+        message: "Razorpay payment must be verified before marking the order Paid.",
       });
     }
 
-    if (status === "Paid" && order.paymentMethod === "COD") {
-      order.paymentStatus = "Paid";
+    const updateFields = {
+      orderStatus: status,
+    };
+
+    // COD payment is collected when delivery is completed.
+    if (status === "Delivered" && order.paymentMethod === "COD") {
+      updateFields.paymentStatus = "Paid";
     }
 
-    order.orderStatus = status;
-    await order.save();
+    // Compare-and-update prevents two admins from applying conflicting
+    // status changes to the same order at the same time.
+    const updatedOrder = await Order.findOneAndUpdate(
+      {
+        _id: order._id,
+        orderStatus: order.orderStatus,
+        paymentStatus: order.paymentStatus,
+      },
+      {
+        $set: updateFields,
+      },
+      {
+        new: true,
+        runValidators: true,
+      }
+    );
+
+    if (!updatedOrder) {
+      return res.status(409).json({
+        success: false,
+        message: "This order was updated by another request. Refresh and try again.",
+      });
+    }
 
     return res.status(200).json({
       success: true,
-      message: "Order status updated.",
-      order,
+      message: "Order status updated successfully.",
+      order: updatedOrder,
     });
   } catch (error) {
     console.error("Update order status failed:", error);

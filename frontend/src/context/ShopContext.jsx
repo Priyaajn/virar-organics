@@ -35,10 +35,9 @@ export function ShopProvider({ children }) {
 
   const [notification, setNotification] = useState(null);
 
-  // Fetch latest products and stock from MongoDB.
+  // Fetch the latest products and stock from MongoDB.
   const fetchProducts = useCallback(async () => {
     try {
-      setLoading(true);
       setError("");
 
       const response = await API.get("/products");
@@ -49,7 +48,7 @@ export function ShopProvider({ children }) {
 
       setProducts(productList);
 
-      // Synchronise existing cart items with latest product data.
+      // Update existing cart items with the latest product data.
       setCart((previous) =>
         previous.map((item) => {
           const latestProduct = productList.find(
@@ -67,6 +66,8 @@ export function ShopProvider({ children }) {
             : item;
         })
       );
+
+      return productList;
     } catch (err) {
       console.error("Products loading error:", err);
 
@@ -74,21 +75,21 @@ export function ShopProvider({ children }) {
         err.response?.data?.message ||
           "Unable to load products."
       );
+
+      throw err;
     } finally {
       setLoading(false);
     }
   }, []);
 
+  // Initial product fetch.
   useEffect(() => {
-    fetchProducts();
+    fetchProducts().catch(() => {});
   }, [fetchProducts]);
 
   // Persist cart.
   useEffect(() => {
-    localStorage.setItem(
-      "virar-cart",
-      JSON.stringify(cart)
-    );
+    localStorage.setItem("virar-cart", JSON.stringify(cart));
   }, [cart]);
 
   // Persist wishlist.
@@ -110,7 +111,6 @@ export function ShopProvider({ children }) {
     return () => clearTimeout(timer);
   }, [notification]);
 
-  // Stable toast function to prevent unnecessary rerenders and refetching.
   const showToast = useCallback((message, type = "success") => {
     setNotification({
       id: Date.now(),
@@ -119,7 +119,7 @@ export function ShopProvider({ children }) {
     });
   }, []);
 
-  // Add product to cart after checking available stock.
+  // Add product to cart without decreasing database stock.
   const addToCart = (product, quantity = 1) => {
     if (!product?._id) {
       showToast("Invalid product.", "error");
@@ -127,24 +127,17 @@ export function ShopProvider({ children }) {
     }
 
     const latestProduct =
-      products.find(
-        (item) => item._id === product._id
-      ) || product;
+      products.find((item) => item._id === product._id) ||
+      product;
 
     const requestedQuantity = Number(quantity);
-    const availableStock = Number(
-      latestProduct.stock ?? 0
-    );
+    const availableStock = Number(latestProduct.stock ?? 0);
 
     if (
       !Number.isInteger(requestedQuantity) ||
       requestedQuantity < 1
     ) {
-      showToast(
-        "Please select a valid quantity.",
-        "error"
-      );
-
+      showToast("Please select a valid quantity.", "error");
       return { success: false };
     }
 
@@ -153,7 +146,6 @@ export function ShopProvider({ children }) {
         "Sorry! This product is currently out of stock.",
         "error"
       );
-
       return { success: false };
     }
 
@@ -163,16 +155,12 @@ export function ShopProvider({ children }) {
 
     const currentQuantity = existing?.quantity || 0;
 
-    if (
-      currentQuantity + requestedQuantity >
-      availableStock
-    ) {
+    if (currentQuantity + requestedQuantity > availableStock) {
       showToast(
-        currentQuantity >= availableStock
-          ? "Sorry! This product is currently out of stock."
-          : `Only ${
-              availableStock - currentQuantity
-            } more units are available.`,
+        `Only ${Math.max(
+          0,
+          availableStock - currentQuantity
+        )} more units are available.`,
         "error"
       );
 
@@ -190,8 +178,7 @@ export function ShopProvider({ children }) {
             ? {
                 ...item,
                 ...latestProduct,
-                quantity:
-                  item.quantity + requestedQuantity,
+                quantity: item.quantity + requestedQuantity,
               }
             : item
         );
@@ -206,14 +193,12 @@ export function ShopProvider({ children }) {
       ];
     });
 
-    showToast(
-      `${latestProduct.name} added to cart!`
-    );
+    showToast(`${latestProduct.name} added to cart!`);
 
     return { success: true };
   };
 
-  // Update cart quantity according to available stock.
+  // Update cart quantity.
   const updateQuantity = (productId, change) => {
     const cartItem = cart.find(
       (item) => item._id === productId
@@ -226,9 +211,7 @@ export function ShopProvider({ children }) {
     );
 
     const availableStock = Number(
-      latestProduct?.stock ??
-        cartItem.stock ??
-        0
+      latestProduct?.stock ?? cartItem.stock ?? 0
     );
 
     const newQuantity =
@@ -244,7 +227,6 @@ export function ShopProvider({ children }) {
         "Sorry! This product is currently out of stock.",
         "error"
       );
-
       return;
     }
 
@@ -253,7 +235,6 @@ export function ShopProvider({ children }) {
         `Only ${availableStock} units are currently available.`,
         "error"
       );
-
       return;
     }
 
@@ -270,38 +251,34 @@ export function ShopProvider({ children }) {
     );
   };
 
-  // Remove an item from cart.
+  // Remove item from cart.
   const removeFromCart = (productId) => {
     setCart((previous) =>
-      previous.filter(
-        (item) => item._id !== productId
-      )
+      previous.filter((item) => item._id !== productId)
     );
 
     showToast("Product removed from cart.");
   };
 
-  // Clear the cart.
+  // Clear cart after successful order.
   const clearCart = () => {
     setCart([]);
   };
 
-  // Add or remove a product from wishlist.
+  // Add or remove wishlist product.
   const toggleWishlist = (productId) => {
     const exists = wishlist.some(
       (item) =>
-        (typeof item === "string"
-          ? item
-          : item?._id) === productId
+        (typeof item === "string" ? item : item?._id) ===
+        productId
     );
 
     setWishlist((previous) =>
       exists
         ? previous.filter(
             (item) =>
-              (typeof item === "string"
-                ? item
-                : item?._id) !== productId
+              (typeof item === "string" ? item : item?._id) !==
+              productId
           )
         : [...previous, productId]
     );
@@ -313,45 +290,36 @@ export function ShopProvider({ children }) {
     );
   };
 
-  // Remove product from wishlist.
   const removeFromWishlist = (productId) => {
     setWishlist((previous) =>
       previous.filter(
         (item) =>
-          (typeof item === "string"
-            ? item
-            : item?._id) !== productId
+          (typeof item === "string" ? item : item?._id) !==
+          productId
       )
     );
 
     showToast("Removed from wishlist.");
   };
 
-  // Total cart quantity.
   const cartCount = cart.reduce(
-    (total, item) =>
-      total + Number(item.quantity || 0),
+    (total, item) => total + Number(item.quantity || 0),
     0
   );
 
-  // Total cart price.
   const cartTotal = cart.reduce(
     (total, item) =>
       total +
-      Number(item.price || 0) *
-        Number(item.quantity || 0),
+      Number(item.price || 0) * Number(item.quantity || 0),
     0
   );
 
-  // Wishlist products.
-  const wishlistProducts = products.filter(
-    (product) =>
-      wishlist.some(
-        (item) =>
-          (typeof item === "string"
-            ? item
-            : item?._id) === product._id
-      )
+  const wishlistProducts = products.filter((product) =>
+    wishlist.some(
+      (item) =>
+        (typeof item === "string" ? item : item?._id) ===
+        product._id
+    )
   );
 
   const value = {
