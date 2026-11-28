@@ -19,120 +19,191 @@ const isValidAddress = (address) => {
   return (
     address &&
     fields.every((field) => String(address[field] || "").trim()) &&
-    /^[0-9]{10}$/.test(String(address.phone))
+    /^[0-9]{10}$/.test(String(address.phone).trim())
   );
 };
 
+const verifySignature = (receivedSignature, expectedSignature) => {
+  if (
+    typeof receivedSignature !== "string" ||
+    typeof expectedSignature !== "string"
+  ) {
+    return false;
+  }
+
+  const received = Buffer.from(receivedSignature, "utf8");
+  const expected = Buffer.from(expectedSignature, "utf8");
+
+  return (
+    received.length === expected.length &&
+    crypto.timingSafeEqual(received, expected)
+  );
+};
+
+// Reserve stock atomically using a MongoDB transaction.
 const reserveProducts = async (items) => {
   const quantities = new Map();
 
   for (const item of items) {
-    const productId = String(item.productId || item.product || "");
+    const productId = String(item.productId || item.product || "").trim();
     const quantity = Number(item.quantity);
 
     if (!mongoose.Types.ObjectId.isValid(productId)) {
       throw new Error("Invalid product in cart.");
     }
 
-    if (!Number.isInteger(quantity) || quantity < 1) {
+    if (!Number.isSafeInteger(quantity) || quantity < 1) {
       throw new Error("Invalid product quantity.");
     }
 
-    quantities.set(
-      productId,
-      (quantities.get(productId) || 0) + quantity
-    );
+    const totalQuantity = (quantities.get(productId) || 0) + quantity;
+
+    if (!Number.isSafeInteger(totalQuantity)) {
+      throw new Error("Invalid total product quantity.");
+    }
+
+    quantities.set(productId, totalQuantity);
   }
 
-  const reserved = [];
-  const orderItems = [];
-  let subtotal = 0;
+  const session = await mongoose.startSession();
+  let result = null;
 
   try {
-    for (const [productId, quantity] of quantities.entries()) {
-      const product = await Product.findOne({
-        _id: productId,
-        isActive: true,
-      });
+    await session.withTransaction(async () => {
+      const orderItems = [];
+      let subtotal = 0;
 
-      if (!product) {
-        throw new Error("One or more products are unavailable.");
+      for (const [productId, quantity] of quantities.entries()) {
+        const product = await Product.findOneAndUpdate(
+          {
+            _id: productId,
+            isActive: true,
+            stock: { $gte: quantity },
+          },
+          {
+            $inc: { stock: -quantity },
+          },
+          {
+            new: true,
+            session,
+          }
+        );
+
+        if (!product) {
+          const existingProduct = await Product.findById(productId)
+            .session(session);
+
+          if (!existingProduct || !existingProduct.isActive) {
+            throw new Error("One or more products are unavailable.");
+          }
+
+          throw new Error(`Insufficient stock for ${existingProduct.name}.`);
+        }
+
+        orderItems.push({
+          product: product._id,
+          name: product.name,
+          image: product.images?.[0] || "",
+          price: product.price,
+          quantity,
+        });
+
+        subtotal += product.price * quantity;
       }
 
-      const updatedProduct = await Product.findOneAndUpdate(
-        {
-          _id: productId,
-          isActive: true,
-          stock: { $gte: quantity },
-        },
-        { $inc: { stock: -quantity } },
-        { new: true }
-      );
+      subtotal = Math.round((subtotal + Number.EPSILON) * 100) / 100;
 
-      if (!updatedProduct) {
-        throw new Error(`Insufficient stock for ${product.name}.`);
-      }
+      result = { orderItems, subtotal };
+    });
 
-      reserved.push({ productId, quantity });
-
-      orderItems.push({
-        product: product._id,
-        name: product.name,
-        image: product.images?.[0] || "",
-        price: product.price,
-        quantity,
-      });
-
-      subtotal += product.price * quantity;
-    }
-
-    return { reserved, orderItems, subtotal };
-  } catch (error) {
-    for (const item of reserved) {
-      await Product.updateOne(
-        { _id: item.productId },
-        { $inc: { stock: item.quantity } }
-      );
-    }
-
-    throw error;
+    return result;
+  } finally {
+    await session.endSession();
   }
 };
 
+// Restore reserved stock in a transaction.
+const rollbackReservedStock = async (items) => {
+  if (!items?.length) return;
+
+  const session = await mongoose.startSession();
+
+  try {
+    await session.withTransaction(async () => {
+      for (const item of items) {
+        const result = await Product.updateOne(
+          { _id: item.product },
+          { $inc: { stock: item.quantity } },
+          { session }
+        );
+
+        if (result.matchedCount !== 1) {
+          throw new Error("Unable to restore reserved product stock.");
+        }
+      }
+    });
+  } finally {
+    await session.endSession();
+  }
+};
+
+// Restore an online order's stock exactly once.
+// This is for explicit cancellation/expiry workflows, not payment.failed.
 const restoreOrderStock = async (orderId) => {
-  const order = await Order.findOneAndUpdate(
-    {
-      _id: orderId,
-      paymentMethod: "RAZORPAY",
-      paymentStatus: { $in: ["Pending", "Failed"] },
-      stockReserved: true,
-      stockRestored: false,
-    },
-    {
-      $set: {
-        paymentStatus: "Failed",
-        orderStatus: "Cancelled",
-        stockRestored: true,
-      },
-    },
-    { new: true }
-  );
+  const session = await mongoose.startSession();
+  let restoredOrder = null;
 
-  if (!order) return null;
+  try {
+    await session.withTransaction(async () => {
+      const order = await Order.findOneAndUpdate(
+        {
+          _id: orderId,
+          paymentMethod: "RAZORPAY",
+          paymentStatus: { $in: ["Pending", "Failed"] },
+          orderStatus: "Pending",
+          stockReserved: true,
+          stockRestored: false,
+        },
+        {
+          $set: {
+            paymentStatus: "Failed",
+            orderStatus: "Cancelled",
+            stockRestored: true,
+          },
+        },
+        {
+          new: true,
+          session,
+        }
+      );
 
-  for (const item of order.items) {
-    await Product.updateOne(
-      { _id: item.product },
-      { $inc: { stock: item.quantity } }
-    );
+      if (!order) return;
+
+      for (const item of order.items) {
+        const result = await Product.updateOne(
+          { _id: item.product },
+          { $inc: { stock: item.quantity } },
+          { session }
+        );
+
+        if (result.matchedCount !== 1) {
+          throw new Error(`Unable to restore stock for ${item.name}.`);
+        }
+      }
+
+      restoredOrder = order;
+    });
+
+    return restoredOrder;
+  } finally {
+    await session.endSession();
   }
-
-  return order;
 };
 
-// Customer: create an online order and reserve stock.
+// Customer: create Razorpay order and reserve inventory.
 export const createRazorpayOrder = async (req, res) => {
-  let reserved = [];
+  let reservation = null;
+  let orderCreated = false;
 
   try {
     const { items, deliveryAddress } = req.body;
@@ -151,12 +222,13 @@ export const createRazorpayOrder = async (req, res) => {
       });
     }
 
-    const reservation = await reserveProducts(items);
-    reserved = reservation.reserved;
+    reservation = await reserveProducts(items);
 
     const { orderItems, subtotal } = reservation;
     const shippingFee = subtotal >= 999 ? 0 : 50;
-    const totalAmount = subtotal + shippingFee;
+    const totalAmount = Math.round(
+      (subtotal + shippingFee + Number.EPSILON) * 100
+    ) / 100;
 
     if (!Number.isFinite(totalAmount) || totalAmount <= 0) {
       throw new Error("Invalid order amount.");
@@ -190,7 +262,7 @@ export const createRazorpayOrder = async (req, res) => {
       stockRestored: false,
     });
 
-    reserved = [];
+    orderCreated = true;
 
     return res.status(201).json({
       success: true,
@@ -203,18 +275,16 @@ export const createRazorpayOrder = async (req, res) => {
       keyId: process.env.RAZORPAY_KEY_ID,
     });
   } catch (error) {
-    for (const item of reserved) {
+    console.error("Create Razorpay order error:", error);
+
+    // If no local order was created, return the stock reservation.
+    if (reservation && !orderCreated) {
       try {
-        await Product.updateOne(
-          { _id: item.productId },
-          { $inc: { stock: item.quantity } }
-        );
+        await rollbackReservedStock(reservation.orderItems);
       } catch (rollbackError) {
-        console.error("Stock rollback failed:", rollbackError);
+        console.error("Razorpay stock rollback failed:", rollbackError);
       }
     }
-
-    console.error("Create Razorpay order error:", error);
 
     return res.status(400).json({
       success: false,
@@ -223,17 +293,21 @@ export const createRazorpayOrder = async (req, res) => {
   }
 };
 
-// Mark an order paid exactly once.
+// Mark a Razorpay order Paid exactly once.
 const markOrderPaid = async ({
   razorpayOrderId,
   razorpayPaymentId,
 }) => {
-  const existingOrder = await Order.findOne({ razorpayOrderId });
+  const existingOrder = await Order.findOne({
+    razorpayOrderId,
+    paymentMethod: "RAZORPAY",
+  });
 
   if (!existingOrder) {
     throw new Error("Order not found for this payment.");
   }
 
+  // A repeated successful webhook/checkout verification is safe.
   if (existingOrder.paymentStatus === "Paid") {
     if (existingOrder.paymentId !== razorpayPaymentId) {
       throw new Error("This order has already been paid with another payment.");
@@ -254,6 +328,8 @@ const markOrderPaid = async ({
       _id: existingOrder._id,
       razorpayOrderId,
       paymentStatus: "Pending",
+      orderStatus: "Pending",
+      stockReserved: true,
       stockRestored: false,
     },
     {
@@ -281,7 +357,7 @@ const markOrderPaid = async ({
   throw new Error("Unable to confirm payment.");
 };
 
-// Customer: verify the Razorpay checkout signature.
+// Customer: verify Razorpay checkout signature and captured payment.
 export const verifyRazorpayPayment = async (req, res) => {
   try {
     const {
@@ -317,18 +393,18 @@ export const verifyRazorpayPayment = async (req, res) => {
       });
     }
 
+    const secret = process.env.RAZORPAY_KEY_SECRET;
+
+    if (!secret) {
+      throw new Error("Razorpay secret is not configured.");
+    }
+
     const expectedSignature = crypto
-      .createHmac("sha256", process.env.RAZORPAY_KEY_SECRET)
+      .createHmac("sha256", secret)
       .update(`${razorpay_order_id}|${razorpay_payment_id}`)
       .digest("hex");
 
-    const received = Buffer.from(razorpay_signature, "utf8");
-    const expected = Buffer.from(expectedSignature, "utf8");
-
-    if (
-      received.length !== expected.length ||
-      !crypto.timingSafeEqual(received, expected)
-    ) {
+    if (!verifySignature(razorpay_signature, expectedSignature)) {
       return res.status(400).json({
         success: false,
         message: "Payment signature verification failed.",
@@ -369,7 +445,7 @@ export const verifyRazorpayPayment = async (req, res) => {
   }
 };
 
-// Razorpay webhook: raw request body is required for signature verification.
+// Razorpay webhook: app.js must mount express.raw() before express.json().
 export const razorpayWebhook = async (req, res) => {
   try {
     const signature = req.headers["x-razorpay-signature"];
@@ -384,60 +460,64 @@ export const razorpayWebhook = async (req, res) => {
       .update(req.body)
       .digest("hex");
 
-    const received = Buffer.from(signature, "utf8");
-    const expected = Buffer.from(expectedSignature, "utf8");
-
-    if (
-      received.length !== expected.length ||
-      !crypto.timingSafeEqual(received, expected)
-    ) {
+    if (!verifySignature(signature, expectedSignature)) {
       return res.status(400).send("Invalid webhook signature.");
     }
 
     const event = JSON.parse(req.body.toString("utf8"));
 
-    if (event.event === "payment.captured" || event.event === "order.paid") {
-      const payment = event.payload?.payment?.entity;
-
-      if (payment?.order_id && payment?.id) {
-        const order = await Order.findOne({
-          razorpayOrderId: payment.order_id,
-          paymentMethod: "RAZORPAY",
-        });
-
-        if (order && order.paymentStatus !== "Paid") {
-          if (
-            payment.status === "captured" &&
-            payment.amount === Math.round(order.totalAmount * 100) &&
-            payment.currency === "INR"
-          ) {
-            await markOrderPaid({
-              razorpayOrderId: payment.order_id,
-              razorpayPaymentId: payment.id,
-            });
-          }
-        }
-      }
+    // Do not restore stock on payment.failed.
+    // Customers may retry payment against the same Razorpay order.
+    if (event.event === "payment.failed") {
+      return res.status(200).json({
+        received: true,
+        message: "Failed payment recorded; stock remains reserved for retry.",
+      });
     }
 
-    if (event.event === "payment.failed") {
+    if (
+      event.event === "payment.captured" ||
+      event.event === "order.paid"
+    ) {
       const payment = event.payload?.payment?.entity;
 
-      if (payment?.order_id) {
-        const order = await Order.findOne({
-          razorpayOrderId: payment.order_id,
-          paymentMethod: "RAZORPAY",
-        });
-
-        if (order && order.paymentStatus === "Pending") {
-          await restoreOrderStock(order._id);
-        }
+      if (!payment?.order_id || !payment?.id) {
+        return res.status(200).json({ received: true });
       }
+
+      const order = await Order.findOne({
+        razorpayOrderId: payment.order_id,
+        paymentMethod: "RAZORPAY",
+      });
+
+      if (!order) {
+        console.error(
+          "Razorpay webhook: local order not found for",
+          payment.order_id
+        );
+
+        // Return an error so Razorpay can retry the webhook.
+        return res.status(500).send("Local order not found.");
+      }
+
+      if (
+        payment.status !== "captured" ||
+        payment.amount !== Math.round(order.totalAmount * 100) ||
+        payment.currency !== "INR"
+      ) {
+        return res.status(400).send("Payment details do not match.");
+      }
+
+      await markOrderPaid({
+        razorpayOrderId: payment.order_id,
+        razorpayPaymentId: payment.id,
+      });
     }
 
     return res.status(200).json({ received: true });
   } catch (error) {
     console.error("Razorpay webhook error:", error);
+
     return res.status(500).send("Webhook processing failed.");
   }
 };

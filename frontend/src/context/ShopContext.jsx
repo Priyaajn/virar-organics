@@ -6,6 +6,7 @@ import {
   useEffect,
   useState,
 } from "react";
+
 import API from "../services/api";
 
 const ShopContext = createContext(null);
@@ -34,7 +35,7 @@ export function ShopProvider({ children }) {
 
   const [notification, setNotification] = useState(null);
 
-  // Fetch the latest products and stock from MongoDB.
+  // Fetch latest products and stock from MongoDB.
   const fetchProducts = useCallback(async () => {
     try {
       setLoading(true);
@@ -48,7 +49,7 @@ export function ShopProvider({ children }) {
 
       setProducts(productList);
 
-      // Synchronise stock information in existing cart items.
+      // Synchronise existing cart items with latest product data.
       setCart((previous) =>
         previous.map((item) => {
           const latestProduct = productList.find(
@@ -82,6 +83,7 @@ export function ShopProvider({ children }) {
     fetchProducts();
   }, [fetchProducts]);
 
+  // Persist cart.
   useEffect(() => {
     localStorage.setItem(
       "virar-cart",
@@ -89,6 +91,7 @@ export function ShopProvider({ children }) {
     );
   }, [cart]);
 
+  // Persist wishlist.
   useEffect(() => {
     localStorage.setItem(
       "virar-wishlist",
@@ -96,6 +99,7 @@ export function ShopProvider({ children }) {
     );
   }, [wishlist]);
 
+  // Automatically hide toast notifications.
   useEffect(() => {
     if (!notification) return;
 
@@ -106,15 +110,16 @@ export function ShopProvider({ children }) {
     return () => clearTimeout(timer);
   }, [notification]);
 
-  const showToast = (message, type = "success") => {
+  // Stable toast function to prevent unnecessary rerenders and refetching.
+  const showToast = useCallback((message, type = "success") => {
     setNotification({
       id: Date.now(),
       message,
       type,
     });
-  };
+  }, []);
 
-  // Add product to cart after checking current available stock.
+  // Add product to cart after checking available stock.
   const addToCart = (product, quantity = 1) => {
     if (!product?._id) {
       showToast("Invalid product.", "error");
@@ -265,6 +270,7 @@ export function ShopProvider({ children }) {
     );
   };
 
+  // Remove an item from cart.
   const removeFromCart = (productId) => {
     setCart((previous) =>
       previous.filter(
@@ -275,10 +281,12 @@ export function ShopProvider({ children }) {
     showToast("Product removed from cart.");
   };
 
+  // Clear the cart.
   const clearCart = () => {
     setCart([]);
   };
 
+  // Add or remove a product from wishlist.
   const toggleWishlist = (productId) => {
     const exists = wishlist.some(
       (item) =>
@@ -305,6 +313,7 @@ export function ShopProvider({ children }) {
     );
   };
 
+  // Remove product from wishlist.
   const removeFromWishlist = (productId) => {
     setWishlist((previous) =>
       previous.filter(
@@ -318,12 +327,14 @@ export function ShopProvider({ children }) {
     showToast("Removed from wishlist.");
   };
 
+  // Total cart quantity.
   const cartCount = cart.reduce(
     (total, item) =>
       total + Number(item.quantity || 0),
     0
   );
 
+  // Total cart price.
   const cartTotal = cart.reduce(
     (total, item) =>
       total +
@@ -332,6 +343,7 @@ export function ShopProvider({ children }) {
     0
   );
 
+  // Wishlist products.
   const wishlistProducts = products.filter(
     (product) =>
       wishlist.some(
@@ -347,18 +359,23 @@ export function ShopProvider({ children }) {
     loading,
     error,
     fetchProducts,
+
     cart,
     wishlist,
     wishlistProducts,
+
     cartCount,
     cartTotal,
+
     notification,
     showToast,
     setNotification,
+
     addToCart,
     updateQuantity,
     removeFromCart,
     clearCart,
+
     toggleWishlist,
     removeFromWishlist,
   };

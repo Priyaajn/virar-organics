@@ -1,11 +1,13 @@
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import {
   MapPin,
   CreditCard,
   ShoppingBag,
   ArrowLeft,
+  Plus,
+  CheckCircle,
 } from "lucide-react";
 
 import { useShop } from "../context/ShopContext";
@@ -26,30 +28,96 @@ const loadRazorpayScript = () =>
     document.body.appendChild(script);
   });
 
+const emptyForm = {
+  name: "",
+  phone: "",
+  email: "",
+  address: "",
+  city: "",
+  state: "",
+  pincode: "",
+};
+
+const addressToForm = (address, email = "") => ({
+  name: address?.name || "",
+  phone: address?.phone || "",
+  email,
+  address: address?.street || "",
+  city: address?.city || "",
+  state: address?.state || "",
+  pincode: address?.postalCode || "",
+});
+
 function Checkout() {
   const { cart, cartTotal, clearCart } = useShop();
   const { user } = useAuth();
   const navigate = useNavigate();
 
+  const savedAddresses = user?.addresses || [];
+
   const [form, setForm] = useState({
+    ...emptyForm,
     name: user?.name || "",
     phone: user?.phone || "",
     email: user?.email || "",
-    address: "",
-    city: "",
-    state: "",
-    pincode: "",
   });
 
+  const [selectedAddressId, setSelectedAddressId] = useState("");
   const [paymentMethod, setPaymentMethod] = useState("COD");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
+
+  // Automatically select the customer's default saved address.
+  useEffect(() => {
+    if (!savedAddresses.length) {
+      setSelectedAddressId("");
+      return;
+    }
+
+    const defaultAddress =
+      savedAddresses.find((address) => address.isDefault) ||
+      savedAddresses[0];
+
+    setSelectedAddressId(defaultAddress._id);
+
+    setForm((previous) => ({
+      ...previous,
+      ...addressToForm(defaultAddress, user?.email || ""),
+    }));
+  }, [user?._id, user?.addresses, user?.email]);
 
   const shippingFee = Number(cartTotal) >= 999 ? 0 : 50;
   const finalTotal = Number(cartTotal) + shippingFee;
 
   const handleChange = (e) => {
-    setForm({ ...form, [e.target.name]: e.target.value });
+    const { name, value } = e.target;
+
+    setForm((previous) => ({
+      ...previous,
+      [name]: value,
+    }));
+
+    // If the customer edits an address manually,
+    // stop marking a saved address as selected.
+    if (name !== "email") {
+      setSelectedAddressId("");
+    }
+  };
+
+  const handleSelectAddress = (e) => {
+    const addressId = e.target.value;
+    setSelectedAddressId(addressId);
+
+    const selectedAddress = savedAddresses.find(
+      (address) => address._id === addressId
+    );
+
+    if (selectedAddress) {
+      setForm((previous) => ({
+        ...previous,
+        ...addressToForm(selectedAddress, user?.email || ""),
+      }));
+    }
   };
 
   const getOrderData = () => ({
@@ -68,6 +136,33 @@ function Checkout() {
       country: "India",
     },
   });
+
+  const validateAddress = () => {
+    if (
+      !form.name.trim() ||
+      !form.phone.trim() ||
+      !form.email.trim() ||
+      !form.address.trim() ||
+      !form.city.trim() ||
+      !form.state.trim() ||
+      !form.pincode.trim()
+    ) {
+      setError("Please complete all delivery address fields.");
+      return false;
+    }
+
+    if (!/^[0-9]{10}$/.test(form.phone.trim())) {
+      setError("Please enter a valid 10-digit phone number.");
+      return false;
+    }
+
+    if (!/^[0-9]{6}$/.test(form.pincode.trim())) {
+      setError("Please enter a valid 6-digit PIN code.");
+      return false;
+    }
+
+    return true;
+  };
 
   const handleCODOrder = async () => {
     const { data } = await API.post("/orders", {
@@ -88,7 +183,9 @@ function Checkout() {
     const scriptLoaded = await loadRazorpayScript();
 
     if (!scriptLoaded) {
-      throw new Error("Unable to load Razorpay Checkout. Check your internet connection.");
+      throw new Error(
+        "Unable to load Razorpay Checkout. Check your internet connection."
+      );
     }
 
     const { data } = await API.post(
@@ -97,7 +194,9 @@ function Checkout() {
     );
 
     if (!data.success || !data.razorpayOrderId || !data.keyId) {
-      throw new Error(data.message || "Unable to create Razorpay order.");
+      throw new Error(
+        data.message || "Unable to create Razorpay order."
+      );
     }
 
     const options = {
@@ -147,6 +246,7 @@ function Checkout() {
             verificationError.response?.data?.message ||
               "Payment was received, but confirmation is pending. Please check My Orders before trying again."
           );
+
           setLoading(false);
         }
       },
@@ -168,6 +268,7 @@ function Checkout() {
         response.error?.description ||
           "Payment failed. Please try again."
       );
+
       setLoading(false);
     });
 
@@ -180,6 +281,10 @@ function Checkout() {
 
     if (cart.length === 0) {
       setError("Your cart is empty.");
+      return;
+    }
+
+    if (!validateAddress()) {
       return;
     }
 
@@ -197,6 +302,7 @@ function Checkout() {
           err.message ||
           "Unable to process your order. Please try again."
       );
+
       setLoading(false);
     }
   };
@@ -235,15 +341,79 @@ function Checkout() {
           Checkout
         </h1>
 
-        <form onSubmit={handleSubmit} className="grid gap-8 lg:grid-cols-3">
+        <form
+          onSubmit={handleSubmit}
+          className="grid gap-8 lg:grid-cols-3"
+        >
           <div className="space-y-7 lg:col-span-2">
+            {/* DELIVERY ADDRESS */}
             <section className="rounded-2xl bg-white p-6 shadow-sm">
-              <div className="mb-6 flex items-center gap-3">
-                <MapPin className="text-green-800" />
-                <h2 className="text-xl font-bold text-[#183d2b]">
-                  Delivery Address
-                </h2>
+              <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-center gap-3">
+                  <MapPin className="text-green-800" />
+
+                  <h2 className="text-xl font-bold text-[#183d2b]">
+                    Delivery Address
+                  </h2>
+                </div>
+
+                <Link
+                  to="/addresses"
+                  className="inline-flex items-center gap-1 text-sm font-semibold text-green-800 hover:underline"
+                >
+                  <Plus size={16} />
+                  Manage Addresses
+                </Link>
               </div>
+
+              {/* SAVED ADDRESS SELECTOR */}
+              {savedAddresses.length > 0 && (
+                <div className="mb-7">
+                  <label className="mb-2 block text-sm font-semibold text-gray-700">
+                    Choose a saved address
+                  </label>
+
+                  <select
+                    value={selectedAddressId}
+                    onChange={handleSelectAddress}
+                    className="w-full rounded-xl border border-gray-200 bg-white px-4 py-3 outline-none focus:border-green-700"
+                  >
+                    {savedAddresses.map((address) => (
+                      <option
+                        key={address._id}
+                        value={address._id}
+                      >
+                        {address.name} - {address.street},{" "}
+                        {address.city}
+                        {address.isDefault ? " (Default)" : ""}
+                      </option>
+                    ))}
+                    <option value="">
+                      Enter a different address manually
+                    </option>
+                  </select>
+
+                  {selectedAddressId && (
+                    <p className="mt-2 flex items-center gap-2 text-xs text-green-700">
+                      <CheckCircle size={14} />
+                      Saved address selected
+                    </p>
+                  )}
+                </div>
+              )}
+
+              {savedAddresses.length === 0 && (
+                <div className="mb-6 rounded-xl bg-green-50 p-4 text-sm text-green-800">
+                  You don't have any saved addresses yet.
+                  <Link
+                    to="/addresses"
+                    className="ml-1 font-semibold underline"
+                  >
+                    Add an address
+                  </Link>
+                  {" "}or enter your delivery details below.
+                </div>
+              )}
 
               <div className="grid gap-5 sm:grid-cols-2">
                 {[
@@ -302,6 +472,7 @@ function Checkout() {
               </div>
             </section>
 
+            {/* PAYMENT METHOD */}
             <section className="rounded-2xl bg-white p-6 shadow-sm">
               <div className="mb-6 flex items-center gap-3">
                 <CreditCard className="text-green-800" />
@@ -330,6 +501,7 @@ function Checkout() {
                   <p className="font-semibold text-gray-800">
                     Cash on Delivery
                   </p>
+
                   <p className="text-sm text-gray-500">
                     Pay when your order arrives.
                   </p>
@@ -355,6 +527,7 @@ function Checkout() {
                   <p className="font-semibold text-gray-800">
                     Pay Online (Razorpay)
                   </p>
+
                   <p className="text-sm text-gray-500">
                     Secure online payment using Razorpay Test Mode.
                   </p>
@@ -381,6 +554,7 @@ function Checkout() {
             </button>
           </div>
 
+          {/* ORDER SUMMARY */}
           <aside className="h-fit rounded-2xl bg-white p-6 shadow-sm">
             <h2 className="text-xl font-bold text-[#183d2b]">
               Order Summary

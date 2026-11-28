@@ -1,6 +1,46 @@
 
 import mongoose from "mongoose";
 
+const addressSchema = new mongoose.Schema(
+  {
+    name: {
+      type: String,
+      trim: true,
+      required: true,
+    },
+    phone: {
+      type: String,
+      trim: true,
+      required: true,
+    },
+    street: {
+      type: String,
+      trim: true,
+      required: true,
+    },
+    city: {
+      type: String,
+      trim: true,
+      required: true,
+    },
+    state: {
+      type: String,
+      trim: true,
+      required: true,
+    },
+    postalCode: {
+      type: String,
+      trim: true,
+      required: true,
+    },
+    isDefault: {
+      type: Boolean,
+      default: false,
+    },
+  },
+  { timestamps: true }
+);
+
 const userSchema = new mongoose.Schema(
   {
     name: {
@@ -33,6 +73,11 @@ const userSchema = new mongoose.Schema(
       type: String,
       enum: ["customer", "admin", "sales"],
       default: "customer",
+    },
+
+    addresses: {
+      type: [addressSchema],
+      default: [],
     },
 
     isActive: {

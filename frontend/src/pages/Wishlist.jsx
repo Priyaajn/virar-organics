@@ -49,7 +49,7 @@ function Wishlist() {
           </div>
 
           <Link
-            to="/shop"
+            to="/"
             className="flex items-center gap-2 text-sm font-semibold text-green-800 hover:underline"
           >
             Continue Shopping <ArrowRight size={17} />
@@ -66,7 +66,7 @@ function Wishlist() {
               Save products you love and find them here later.
             </p>
             <Link
-              to="/shop"
+              to="/"
               className="mt-6 inline-flex items-center gap-2 rounded-xl bg-[#244d35] px-6 py-3 font-semibold text-white hover:bg-[#183d2b]"
             >
               <ShoppingBag size={18} /> Explore Products

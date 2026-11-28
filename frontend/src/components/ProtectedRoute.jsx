@@ -2,33 +2,53 @@
 import { Navigate, Outlet, useLocation } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
 
-function ProtectedRoute({ allowedRoles }) {
-  const { user, isAuthenticated, authLoading } = useAuth();
+export default function ProtectedRoute({ allowedRoles = [] }) {
+  const { user, token, authLoading, loading } = useAuth();
   const location = useLocation();
 
-  if (authLoading) {
+  const isLoading = authLoading ?? loading ?? false;
+
+  if (isLoading) {
     return (
-      <div className="flex min-h-[60vh] items-center justify-center">
-        <div className="h-10 w-10 animate-spin rounded-full border-4 border-green-200 border-t-green-800" />
+      <div className="flex min-h-screen items-center justify-center bg-[#f7faf5]">
+        <div className="text-center">
+          <div className="mx-auto h-10 w-10 animate-spin rounded-full border-4 border-green-200 border-t-green-800" />
+          <p className="mt-4 text-sm font-medium text-gray-600">
+            Verifying your account...
+          </p>
+        </div>
       </div>
     );
   }
 
-  if (!isAuthenticated) {
+  if (!token || !user) {
+    const loginPath =
+      allowedRoles.includes("admin")
+        ? "/login/admin"
+        : allowedRoles.includes("sales")
+        ? "/login/sales"
+        : "/login";
+
     return (
       <Navigate
-        to="/login"
+        to={loginPath}
         replace
         state={{ from: location }}
       />
     );
   }
 
-  if (allowedRoles && !allowedRoles.includes(user?.role)) {
+  if (allowedRoles.length > 0 && !allowedRoles.includes(user.role)) {
+    if (user.role === "admin") {
+      return <Navigate to="/admin/dashboard" replace />;
+    }
+
+    if (user.role === "sales") {
+      return <Navigate to="/sales/dashboard" replace />;
+    }
+
     return <Navigate to="/" replace />;
   }
 
   return <Outlet />;
 }
-
-export default ProtectedRoute;

@@ -4,186 +4,189 @@ import mongoose from "mongoose";
 import Order from "../models/Order.js";
 import Product from "../models/Product.js";
 
-// Generate a unique order number
-const generateOrderNumber = () => {
-  return `VO-${Date.now()}-${crypto.randomBytes(3).toString("hex").toUpperCase()}`;
-};
+const generateOrderNumber = () =>
+  `VO-${Date.now()}-${crypto.randomBytes(3).toString("hex").toUpperCase()}`;
 
-// Restore reserved stock if order creation fails
-const rollbackStock = async (reservedItems) => {
-  for (const item of reservedItems) {
-    await Product.updateOne(
-      { _id: item.productId },
-      { $inc: { stock: item.quantity } }
-    );
+const requiredAddressFields = [
+  "name",
+  "phone",
+  "street",
+  "city",
+  "state",
+  "postalCode",
+];
+
+const validateAddress = (address) => {
+  if (!address) return "Delivery address is required.";
+
+  for (const field of requiredAddressFields) {
+    if (!String(address[field] || "").trim()) {
+      return `${field} is required in the delivery address.`;
+    }
   }
+
+  if (!/^[0-9]{10}$/.test(String(address.phone).trim())) {
+    return "Please provide a valid 10-digit phone number.";
+  }
+
+  return null;
 };
 
-// Create a COD order and reserve inventory atomically
+// Create a COD order. Stock reservations and order creation are one transaction.
 export const createOrder = async (req, res) => {
-  const reservedItems = [];
+  const { items, deliveryAddress, paymentMethod } = req.body;
+
+  if (!Array.isArray(items) || items.length === 0) {
+    return res.status(400).json({
+      success: false,
+      message: "Your cart is empty.",
+    });
+  }
+
+  if (paymentMethod !== "COD") {
+    return res.status(400).json({
+      success: false,
+      message: "Use the Razorpay checkout endpoint for online payments.",
+    });
+  }
+
+  const addressError = validateAddress(deliveryAddress);
+
+  if (addressError) {
+    return res.status(400).json({
+      success: false,
+      message: addressError,
+    });
+  }
+
+  const quantities = new Map();
+
+  for (const item of items) {
+    const productId = String(item.productId || item.product || "").trim();
+    const quantity = Number(item.quantity);
+
+    if (!mongoose.Types.ObjectId.isValid(productId)) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid product in cart.",
+      });
+    }
+
+    if (!Number.isSafeInteger(quantity) || quantity < 1) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid product quantity.",
+      });
+    }
+
+    const nextQuantity = (quantities.get(productId) || 0) + quantity;
+
+    if (!Number.isSafeInteger(nextQuantity)) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid total product quantity.",
+      });
+    }
+
+    quantities.set(productId, nextQuantity);
+  }
+
+  const session = await mongoose.startSession();
+  let createdOrder = null;
+  let orderError = null;
 
   try {
-    const { items, deliveryAddress, paymentMethod } = req.body;
+    await session.withTransaction(async () => {
+      const orderItems = [];
+      let subtotal = 0;
 
-    if (!Array.isArray(items) || items.length === 0) {
-      return res.status(400).json({
-        success: false,
-        message: "Your cart is empty.",
-      });
-    }
+      for (const [productId, quantity] of quantities.entries()) {
+        // Reserve only when the product is active and enough stock remains.
+        const product = await Product.findOneAndUpdate(
+          {
+            _id: productId,
+            isActive: true,
+            stock: { $gte: quantity },
+          },
+          {
+            $inc: { stock: -quantity },
+          },
+          {
+            new: true,
+            session,
+          }
+        );
 
-    if (!deliveryAddress || !paymentMethod) {
-      return res.status(400).json({
-        success: false,
-        message: "Delivery address and payment method are required.",
-      });
-    }
+        if (!product) {
+          const existingProduct = await Product.findById(productId)
+            .session(session);
 
-    // Razorpay will be implemented in the payment integration step.
-    if (paymentMethod !== "COD") {
-      return res.status(400).json({
-        success: false,
-        message: "Currently, only Cash on Delivery is available.",
-      });
-    }
+          if (!existingProduct || !existingProduct.isActive) {
+            throw new Error("One or more products are unavailable.");
+          }
 
-    const requiredAddressFields = [
-      "name",
-      "phone",
-      "street",
-      "city",
-      "state",
-      "postalCode",
-    ];
-
-    for (const field of requiredAddressFields) {
-      if (!String(deliveryAddress[field] || "").trim()) {
-        return res.status(400).json({
-          success: false,
-          message: `${field} is required in the delivery address.`,
-        });
-      }
-    }
-
-    if (!/^[0-9]{10}$/.test(String(deliveryAddress.phone))) {
-      return res.status(400).json({
-        success: false,
-        message: "Please provide a valid 10-digit phone number.",
-      });
-    }
-
-    // Combine duplicate product IDs so stock is reserved correctly.
-    const quantities = new Map();
-
-    for (const item of items) {
-      const productId = String(item.productId || item.product || "");
-      const quantity = Number(item.quantity);
-
-      if (!mongoose.Types.ObjectId.isValid(productId)) {
-        return res.status(400).json({
-          success: false,
-          message: "Invalid product in cart.",
-        });
-      }
-
-      if (!Number.isInteger(quantity) || quantity < 1) {
-        return res.status(400).json({
-          success: false,
-          message: "Invalid product quantity.",
-        });
-      }
-
-      quantities.set(
-        productId,
-        (quantities.get(productId) || 0) + quantity
-      );
-    }
-
-    const orderItems = [];
-    let subtotal = 0;
-
-    for (const [productId, quantity] of quantities.entries()) {
-      const product = await Product.findOne({
-        _id: productId,
-        isActive: true,
-      });
-
-      if (!product) {
-        throw new Error("One or more products are unavailable.");
-      }
-
-      // Atomic conditional update: only reserve if enough stock exists.
-      const updatedProduct = await Product.findOneAndUpdate(
-        {
-          _id: productId,
-          isActive: true,
-          stock: { $gte: quantity },
-        },
-        {
-          $inc: { stock: -quantity },
-        },
-        {
-          new: true,
+          throw new Error(`Insufficient stock for ${existingProduct.name}.`);
         }
-      );
 
-      if (!updatedProduct) {
-        throw new Error(`Insufficient stock for ${product.name}.`);
+        orderItems.push({
+          product: product._id,
+          name: product.name,
+          image: product.images?.[0] || "",
+          price: product.price,
+          quantity,
+        });
+
+        subtotal += product.price * quantity;
       }
 
-      reservedItems.push({ productId, quantity });
+      subtotal = Math.round((subtotal + Number.EPSILON) * 100) / 100;
+      const shippingFee = subtotal >= 999 ? 0 : 50;
+      const totalAmount = Math.round(
+        (subtotal + shippingFee + Number.EPSILON) * 100
+      ) / 100;
 
-      orderItems.push({
-        product: product._id,
-        name: product.name,
-        image: product.images?.[0] || "",
-        price: product.price,
-        quantity,
-      });
+      const orders = await Order.create(
+        [
+          {
+            orderNumber: generateOrderNumber(),
+            user: req.user._id,
+            items: orderItems,
+            deliveryAddress,
+            subtotal,
+            shippingFee,
+            totalAmount,
+            paymentMethod: "COD",
+            paymentStatus: "Pending",
+            orderStatus: "Pending",
+            stockReserved: true,
+            stockRestored: false,
+          },
+        ],
+        { session }
+      );
 
-      subtotal += product.price * quantity;
-    }
-
-    const shippingFee = subtotal >= 999 ? 0 : 50;
-    const totalAmount = subtotal + shippingFee;
-
-    const order = await Order.create({
-      orderNumber: generateOrderNumber(),
-      user: req.user._id,
-      items: orderItems,
-      deliveryAddress,
-      subtotal,
-      shippingFee,
-      totalAmount,
-      paymentMethod: "COD",
-      paymentStatus: "Pending",
-      orderStatus: "Pending",
-      stockReserved: true,
-      stockRestored: false,
+      createdOrder = orders[0];
     });
 
     return res.status(201).json({
       success: true,
       message: "Order placed successfully.",
-      order,
+      order: createdOrder,
     });
   } catch (error) {
-    // If any product or order operation fails, restore earlier reservations.
-    try {
-      await rollbackStock(reservedItems);
-    } catch (rollbackError) {
-      console.error("Stock rollback failed:", rollbackError);
-    }
+    orderError = error;
+    console.error("Create order failed:", orderError);
 
     return res.status(400).json({
       success: false,
-      message: error.message || "Unable to place order.",
+      message: orderError.message || "Unable to place order.",
     });
+  } finally {
+    await session.endSession();
   }
 };
 
-// Get logged-in customer's orders
+// Get logged-in customer's orders.
 export const getMyOrders = async (req, res) => {
   try {
     const orders = await Order.find({ user: req.user._id })
@@ -195,6 +198,8 @@ export const getMyOrders = async (req, res) => {
       orders,
     });
   } catch (error) {
+    console.error("Get my orders failed:", error);
+
     return res.status(500).json({
       success: false,
       message: "Unable to fetch your orders.",
@@ -202,7 +207,7 @@ export const getMyOrders = async (req, res) => {
   }
 };
 
-// Admin: Get all customer orders
+// Admin: Get all customer orders.
 export const getAllOrders = async (req, res) => {
   try {
     const orders = await Order.find()
@@ -215,6 +220,8 @@ export const getAllOrders = async (req, res) => {
       orders,
     });
   } catch (error) {
+    console.error("Get all orders failed:", error);
+
     return res.status(500).json({
       success: false,
       message: "Unable to fetch orders.",
@@ -222,55 +229,83 @@ export const getAllOrders = async (req, res) => {
   }
 };
 
-// Cancel an order and restore stock only once
-const cancelOrderAndRestoreStock = async (order) => {
-  const claimedOrder = await Order.findOneAndUpdate(
-    {
-      _id: order._id,
-      orderStatus: { $nin: ["Cancelled", "Shipped", "Delivered"] },
-      stockRestored: false,
-    },
-    {
-      $set: {
-        orderStatus: "Cancelled",
-        stockRestored: true,
-      },
-    },
-    { new: true }
-  );
+// Cancel an order and restore stock exactly once, in the same transaction.
+const cancelOrderAndRestoreStock = async (orderId, userId = null) => {
+  const session = await mongoose.startSession();
+  let cancelledOrder = null;
 
-  if (!claimedOrder) {
-    throw new Error(
-      "This order cannot be cancelled or its stock has already been restored."
-    );
-  }
-
-  for (const item of claimedOrder.items) {
-    await Product.updateOne(
-      { _id: item.product },
-      { $inc: { stock: item.quantity } }
-    );
-  }
-
-  return claimedOrder;
-};
-
-// Customer: Cancel own order
-export const cancelMyOrder = async (req, res) => {
   try {
-    const order = await Order.findOne({
-      _id: req.params.id,
-      user: req.user._id,
+    await session.withTransaction(async () => {
+      const filter = {
+        _id: orderId,
+        orderStatus: "Pending",
+        paymentStatus: { $in: ["Pending", "Failed"] },
+        stockReserved: true,
+        stockRestored: false,
+      };
+
+      if (userId) {
+        filter.user = userId;
+      }
+
+      // Claim the cancellation and stock restoration atomically.
+      const claimedOrder = await Order.findOneAndUpdate(
+        filter,
+        {
+          $set: {
+            orderStatus: "Cancelled",
+            stockRestored: true,
+          },
+        },
+        {
+          new: true,
+          session,
+        }
+      );
+
+      if (!claimedOrder) {
+        throw new Error(
+          "This order cannot be cancelled. It may already be processed, paid, shipped, or cancelled."
+        );
+      }
+
+      for (const item of claimedOrder.items) {
+        const result = await Product.updateOne(
+          { _id: item.product },
+          { $inc: { stock: item.quantity } },
+          { session }
+        );
+
+        if (result.matchedCount !== 1) {
+          throw new Error(
+            `Could not restore stock for product ${item.name}.`
+          );
+        }
+      }
+
+      cancelledOrder = claimedOrder;
     });
 
-    if (!order) {
-      return res.status(404).json({
+    return cancelledOrder;
+  } finally {
+    await session.endSession();
+  }
+};
+
+// Customer: Cancel own order.
+export const cancelMyOrder = async (req, res) => {
+  try {
+    if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+      return res.status(400).json({
         success: false,
-        message: "Order not found.",
+        message: "Invalid order ID.",
       });
     }
 
-    const cancelledOrder = await cancelOrderAndRestoreStock(order);
+    const cancelledOrder = await cancelOrderAndRestoreStock(
+      req.params.id,
+      req.user._id
+    );
 
     return res.status(200).json({
       success: true,
@@ -278,14 +313,20 @@ export const cancelMyOrder = async (req, res) => {
       order: cancelledOrder,
     });
   } catch (error) {
-    return res.status(400).json({
+    console.error("Customer order cancellation failed:", error);
+
+    const statusCode = error.message.includes("cannot be cancelled")
+      ? 409
+      : 400;
+
+    return res.status(statusCode).json({
       success: false,
-      message: error.message,
+      message: error.message || "Unable to cancel order.",
     });
   }
 };
 
-// Admin: Update order status
+// Admin: Update order status.
 export const updateOrderStatus = async (req, res) => {
   try {
     const { status } = req.body;
@@ -305,6 +346,13 @@ export const updateOrderStatus = async (req, res) => {
       });
     }
 
+    if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid order ID.",
+      });
+    }
+
     const order = await Order.findById(req.params.id);
 
     if (!order) {
@@ -314,20 +362,20 @@ export const updateOrderStatus = async (req, res) => {
       });
     }
 
-    if (order.orderStatus === "Cancelled") {
-      return res.status(400).json({
-        success: false,
-        message: "A cancelled order cannot be updated.",
-      });
-    }
-
     if (status === "Cancelled") {
-      const cancelledOrder = await cancelOrderAndRestoreStock(order);
+      const cancelledOrder = await cancelOrderAndRestoreStock(order._id);
 
       return res.status(200).json({
         success: true,
         message: "Order cancelled and stock restored.",
         order: cancelledOrder,
+      });
+    }
+
+    if (order.orderStatus === "Cancelled") {
+      return res.status(409).json({
+        success: false,
+        message: "A cancelled order cannot be updated.",
       });
     }
 
@@ -348,12 +396,23 @@ export const updateOrderStatus = async (req, res) => {
       });
     }
 
-    order.orderStatus = status;
+    // Razorpay payments must only be marked Paid by verified checkout/webhook.
+    if (
+      status === "Paid" &&
+      order.paymentMethod === "RAZORPAY" &&
+      order.paymentStatus !== "Paid"
+    ) {
+      return res.status(409).json({
+        success: false,
+        message: "Razorpay payments can only be marked Paid after payment verification.",
+      });
+    }
 
-    if (status === "Paid") {
+    if (status === "Paid" && order.paymentMethod === "COD") {
       order.paymentStatus = "Paid";
     }
 
+    order.orderStatus = status;
     await order.save();
 
     return res.status(200).json({
@@ -362,7 +421,13 @@ export const updateOrderStatus = async (req, res) => {
       order,
     });
   } catch (error) {
-    return res.status(400).json({
+    console.error("Update order status failed:", error);
+
+    const statusCode = error.message.includes("cannot be cancelled")
+      ? 409
+      : 400;
+
+    return res.status(statusCode).json({
       success: false,
       message: error.message || "Unable to update order.",
     });
