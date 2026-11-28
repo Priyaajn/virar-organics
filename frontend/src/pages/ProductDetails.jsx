@@ -9,18 +9,28 @@ import {
   Plus,
   Leaf,
   Package,
+  ShieldCheck,
+  BriefcaseBusiness,
 } from "lucide-react";
+
 import API from "../services/api";
 import { useShop } from "../context/ShopContext";
+import { useAuth } from "../context/AuthContext";
 
 function ProductDetails() {
   const { id } = useParams();
+
   const { addToCart, toggleWishlist, wishlist } = useShop();
+  const { user, isAuthenticated } = useAuth();
 
   const [product, setProduct] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [quantity, setQuantity] = useState(1);
+
+  // Only customers and guests can use shopping features.
+  const canShop =
+    !isAuthenticated || user?.role === "customer";
 
   useEffect(() => {
     const fetchProduct = async () => {
@@ -30,6 +40,7 @@ function ProductDetails() {
 
         const { data } = await API.get(`/products/${id}`);
         setProduct(data.product || data);
+        setQuantity(1);
       } catch (err) {
         setError(
           err.response?.data?.message || "Unable to load this product."
@@ -73,6 +84,8 @@ function ProductDetails() {
   );
 
   const handleAddToCart = () => {
+    if (!canShop) return;
+
     const result = addToCart(product, quantity);
 
     if (!result?.success) {
@@ -80,14 +93,20 @@ function ProductDetails() {
     }
   };
 
+  const handleWishlist = () => {
+    if (!canShop) return;
+    toggleWishlist(product._id);
+  };
+
   return (
     <div className="min-h-screen bg-[#fafaf5] px-5 py-12">
       <div className="mx-auto max-w-7xl">
         <Link
-          to="/shop"
+          to={canShop ? "/shop" : user?.role === "admin" ? "/admin/dashboard" : "/sales/dashboard"}
           className="mb-8 inline-flex items-center gap-2 text-sm font-medium text-green-800 hover:underline"
         >
-          <ArrowLeft size={17} /> Back to Shop
+          <ArrowLeft size={17} />
+          {canShop ? "Back to Shop" : "Back to Dashboard"}
         </Link>
 
         <div className="grid gap-12 rounded-3xl bg-white p-6 shadow-sm md:grid-cols-2 md:p-10">
@@ -134,7 +153,7 @@ function ProductDetails() {
               </span>
             </div>
 
-            {product.stock > 0 && (
+            {canShop && product.stock > 0 && (
               <>
                 <div className="mt-8 flex items-center gap-5">
                   <span className="font-semibold text-gray-700">
@@ -170,22 +189,49 @@ function ProductDetails() {
                   onClick={handleAddToCart}
                   className="mt-8 flex w-full items-center justify-center gap-2 rounded-xl bg-[#244d35] py-4 font-semibold text-white transition hover:bg-[#183d2b]"
                 >
-                  <ShoppingBag size={19} /> Add to Cart
+                  <ShoppingBag size={19} />
+                  Add to Cart
+                </button>
+
+                <button
+                  onClick={handleWishlist}
+                  className="mt-4 flex w-full items-center justify-center gap-2 rounded-xl border border-gray-200 py-4 font-semibold text-gray-700 transition hover:border-red-300 hover:text-red-600"
+                >
+                  <Heart
+                    size={19}
+                    fill={isWishlisted ? "currentColor" : "none"}
+                    className={isWishlisted ? "text-red-500" : ""}
+                  />
+                  {isWishlisted
+                    ? "Remove from Wishlist"
+                    : "Add to Wishlist"}
                 </button>
               </>
             )}
 
-            <button
-              onClick={() => toggleWishlist(product._id)}
-              className="mt-4 flex w-full items-center justify-center gap-2 rounded-xl border border-gray-200 py-4 font-semibold text-gray-700 transition hover:border-red-300 hover:text-red-600"
-            >
-              <Heart
-                size={19}
-                fill={isWishlisted ? "currentColor" : "none"}
-                className={isWishlisted ? "text-red-500" : ""}
-              />
-              {isWishlisted ? "Remove from Wishlist" : "Add to Wishlist"}
-            </button>
+            {!canShop && (
+              <div className="mt-8 rounded-xl border border-green-100 bg-green-50 p-5">
+                <div className="flex items-center gap-3 text-green-900">
+                  {user?.role === "admin" ? (
+                    <ShieldCheck size={23} />
+                  ) : (
+                    <BriefcaseBusiness size={23} />
+                  )}
+
+                  <p className="font-semibold">
+                    {user?.role === "admin"
+                      ? "Admin View"
+                      : "Sales Executive View"}
+                  </p>
+                </div>
+
+                <p className="mt-2 text-sm text-green-800">
+                  You can view product information, price and inventory.
+                  Shopping and wishlist features are available only to
+                  customers.
+                </p>
+              </div>
+            )}
 
             <div className="mt-8 flex items-center gap-3 border-t border-gray-100 pt-6 text-sm text-gray-500">
               <Leaf size={19} className="text-green-700" />

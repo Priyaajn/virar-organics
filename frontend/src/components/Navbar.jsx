@@ -1,4 +1,5 @@
 
+import { useState, useRef, useEffect } from "react";
 import { Link, NavLink, useNavigate } from "react-router-dom";
 import {
   Leaf,
@@ -10,12 +11,10 @@ import {
   ChevronDown,
   Package,
   MapPin,
-  Settings,
   LogOut,
   LayoutDashboard,
-  Users,
 } from "lucide-react";
-import { useState, useRef, useEffect } from "react";
+
 import { useShop } from "../context/ShopContext";
 import { useAuth } from "../context/AuthContext";
 
@@ -29,9 +28,32 @@ function Navbar() {
   const profileRef = useRef(null);
   const navigate = useNavigate();
 
+  const canShop = !isAuthenticated || user?.role === "customer";
+
+  const accountPath = isAdmin
+    ? "/admin/dashboard"
+    : isSales
+    ? "/sales/dashboard"
+    : "/profile";
+
+  const navLinks = isAdmin
+    ? [{ name: "Admin Dashboard", path: "/admin/dashboard" }]
+    : isSales
+    ? [{ name: "Sales Dashboard", path: "/sales/dashboard" }]
+    : [
+        { name: "Home", path: "/" },
+        { name: "Shop", path: "/shop" },
+        { name: "About", path: "/about" },
+        { name: "Contact", path: "/contact" },
+        { name: "Bulk Orders", path: "/bulk-enquiry" },
+      ];
+
   useEffect(() => {
     const handleOutsideClick = (event) => {
-      if (profileRef.current && !profileRef.current.contains(event.target)) {
+      if (
+        profileRef.current &&
+        !profileRef.current.contains(event.target)
+      ) {
         setProfileOpen(false);
       }
     };
@@ -42,13 +64,6 @@ function Navbar() {
       document.removeEventListener("mousedown", handleOutsideClick);
     };
   }, []);
-
-  const navLinks = [
-    { name: "Home", path: "/" },
-    { name: "Shop", path: "/shop" },
-    { name: "About", path: "/about" },
-    { name: "Contact", path: "/contact" },
-  ];
 
   const linkClass = ({ isActive }) =>
     `text-sm font-medium transition ${
@@ -61,14 +76,8 @@ function Navbar() {
     logout();
     setProfileOpen(false);
     setMenuOpen(false);
-    navigate("/");
+    navigate("/login");
   };
-
-  const accountPath = isAdmin
-    ? "/admin/dashboard"
-    : isSales
-    ? "/sales/dashboard"
-    : "/profile";
 
   return (
     <header className="sticky top-0 z-40 border-b border-green-100 bg-white/95 backdrop-blur">
@@ -77,7 +86,10 @@ function Navbar() {
       </div>
 
       <div className="mx-auto flex max-w-7xl items-center justify-between px-5 py-4">
-        <Link to="/" className="flex items-center gap-2">
+        <Link
+          to={accountPath === "/profile" ? "/" : accountPath}
+          className="flex items-center gap-2"
+        >
           <div className="rounded-full bg-green-100 p-2">
             <Leaf size={25} className="text-green-800" />
           </div>
@@ -92,6 +104,7 @@ function Navbar() {
           </div>
         </Link>
 
+        {/* Desktop navigation */}
         <nav className="hidden items-center gap-8 md:flex">
           {navLinks.map((link) => (
             <NavLink
@@ -105,37 +118,44 @@ function Navbar() {
         </nav>
 
         <div className="flex items-center gap-2">
-          <Link
-            to="/wishlist"
-            aria-label="Wishlist"
-            className="relative rounded-full bg-pink-50 p-3 text-pink-700 hover:bg-pink-100"
-          >
-            <Heart size={20} />
+          {canShop && (
+            <>
+              <Link
+                to="/wishlist"
+                aria-label="Wishlist"
+                className="relative rounded-full bg-pink-50 p-3 text-pink-700 hover:bg-pink-100"
+              >
+                <Heart size={20} />
 
-            {wishlist.length > 0 && (
-              <span className="absolute -right-1 -top-1 flex h-5 min-w-5 items-center justify-center rounded-full bg-pink-600 px-1 text-xs text-white">
-                {wishlist.length}
-              </span>
-            )}
-          </Link>
+                {wishlist.length > 0 && (
+                  <span className="absolute -right-1 -top-1 flex h-5 min-w-5 items-center justify-center rounded-full bg-pink-600 px-1 text-xs text-white">
+                    {wishlist.length}
+                  </span>
+                )}
+              </Link>
 
-          <Link
-            to="/cart"
-            aria-label="Shopping cart"
-            className="relative rounded-full bg-green-50 p-3 text-green-900 hover:bg-green-100"
-          >
-            <ShoppingCart size={20} />
+              <Link
+                to="/cart"
+                aria-label="Shopping cart"
+                className="relative rounded-full bg-green-50 p-3 text-green-900 hover:bg-green-100"
+              >
+                <ShoppingCart size={20} />
 
-            {cartCount > 0 && (
-              <span className="absolute -right-1 -top-1 flex h-5 min-w-5 items-center justify-center rounded-full bg-orange-500 px-1 text-xs text-white">
-                {cartCount}
-              </span>
-            )}
-          </Link>
+                {cartCount > 0 && (
+                  <span className="absolute -right-1 -top-1 flex h-5 min-w-5 items-center justify-center rounded-full bg-orange-500 px-1 text-xs text-white">
+                    {cartCount}
+                  </span>
+                )}
+              </Link>
+            </>
+          )}
 
-          {/* Logged-in account */}
+          {/* Desktop account */}
           {isAuthenticated ? (
-            <div className="relative hidden sm:block" ref={profileRef}>
+            <div
+              className="relative hidden sm:block"
+              ref={profileRef}
+            >
               <button
                 onClick={() => setProfileOpen(!profileOpen)}
                 className="flex items-center gap-2 rounded-full bg-green-50 px-3 py-2 text-green-900 hover:bg-green-100"
@@ -160,9 +180,11 @@ function Navbar() {
                     <p className="font-semibold text-green-950">
                       {user?.name}
                     </p>
+
                     <p className="truncate text-xs text-gray-500">
                       {user?.email}
                     </p>
+
                     <span className="mt-2 inline-block rounded-full bg-white px-3 py-1 text-xs capitalize text-green-800">
                       {user?.role}
                     </span>
@@ -240,6 +262,7 @@ function Navbar() {
             </Link>
           )}
 
+          {/* Mobile menu button */}
           <button
             onClick={() => setMenuOpen(!menuOpen)}
             className="rounded-full bg-green-50 p-3 text-green-900 md:hidden"
@@ -264,6 +287,26 @@ function Navbar() {
                 {link.name}
               </NavLink>
             ))}
+
+            {canShop && (
+              <>
+                <Link
+                  to="/cart"
+                  onClick={() => setMenuOpen(false)}
+                  className="text-sm font-medium text-gray-700"
+                >
+                  Shopping Cart ({cartCount})
+                </Link>
+
+                <Link
+                  to="/wishlist"
+                  onClick={() => setMenuOpen(false)}
+                  className="text-sm font-medium text-gray-700"
+                >
+                  Wishlist ({wishlist.length})
+                </Link>
+              </>
+            )}
 
             <div className="border-t border-green-100 pt-4">
               {isAuthenticated ? (

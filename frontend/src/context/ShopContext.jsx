@@ -1,6 +1,7 @@
 
 import {
   createContext,
+  useCallback,
   useContext,
   useEffect,
   useState,
@@ -33,8 +34,8 @@ export function ShopProvider({ children }) {
 
   const [notification, setNotification] = useState(null);
 
-  // Fetch products from backend
-  const fetchProducts = async () => {
+  // Fetch the latest products and stock from MongoDB.
+  const fetchProducts = useCallback(async () => {
     try {
       setLoading(true);
       setError("");
@@ -46,26 +47,48 @@ export function ShopProvider({ children }) {
         : response.data.products || [];
 
       setProducts(productList);
+
+      // Synchronise stock information in existing cart items.
+      setCart((previous) =>
+        previous.map((item) => {
+          const latestProduct = productList.find(
+            (product) => product._id === item._id
+          );
+
+          return latestProduct
+            ? {
+                ...item,
+                stock: latestProduct.stock,
+                price: latestProduct.price,
+                name: latestProduct.name,
+                images: latestProduct.images,
+              }
+            : item;
+        })
+      );
     } catch (err) {
       console.error("Products loading error:", err);
+
       setError(
-        err.response?.data?.message || "Unable to load products."
+        err.response?.data?.message ||
+          "Unable to load products."
       );
     } finally {
       setLoading(false);
     }
-  };
+  }, []);
 
   useEffect(() => {
     fetchProducts();
-  }, []);
+  }, [fetchProducts]);
 
-  // Save cart
   useEffect(() => {
-    localStorage.setItem("virar-cart", JSON.stringify(cart));
+    localStorage.setItem(
+      "virar-cart",
+      JSON.stringify(cart)
+    );
   }, [cart]);
 
-  // Save wishlist
   useEffect(() => {
     localStorage.setItem(
       "virar-wishlist",
@@ -73,7 +96,6 @@ export function ShopProvider({ children }) {
     );
   }, [wishlist]);
 
-  // Automatically hide toast notification
   useEffect(() => {
     if (!notification) return;
 
@@ -92,50 +114,64 @@ export function ShopProvider({ children }) {
     });
   };
 
-  // Add product with selected quantity
+  // Add product to cart after checking current available stock.
   const addToCart = (product, quantity = 1) => {
-    if (!product || !product._id) {
-      return {
-        success: false,
-        message: "Invalid product.",
-      };
+    if (!product?._id) {
+      showToast("Invalid product.", "error");
+      return { success: false };
     }
 
+    const latestProduct =
+      products.find(
+        (item) => item._id === product._id
+      ) || product;
+
     const requestedQuantity = Number(quantity);
-    const availableStock = Number(product.stock);
+    const availableStock = Number(
+      latestProduct.stock ?? 0
+    );
 
     if (
       !Number.isInteger(requestedQuantity) ||
       requestedQuantity < 1
     ) {
-      return {
-        success: false,
-        message: "Please select a valid quantity.",
-      };
+      showToast(
+        "Please select a valid quantity.",
+        "error"
+      );
+
+      return { success: false };
     }
 
     if (availableStock <= 0) {
-      showToast("This product is out of stock.", "error");
+      showToast(
+        "Sorry! This product is currently out of stock.",
+        "error"
+      );
 
-      return {
-        success: false,
-        message: "Product is out of stock.",
-      };
+      return { success: false };
     }
 
     const existing = cart.find(
       (item) => item._id === product._id
     );
 
-    const currentQuantity = existing ? existing.quantity : 0;
+    const currentQuantity = existing?.quantity || 0;
 
-    if (currentQuantity + requestedQuantity > availableStock) {
-      showToast("Maximum available stock reached.", "error");
+    if (
+      currentQuantity + requestedQuantity >
+      availableStock
+    ) {
+      showToast(
+        currentQuantity >= availableStock
+          ? "Sorry! This product is currently out of stock."
+          : `Only ${
+              availableStock - currentQuantity
+            } more units are available.`,
+        "error"
+      );
 
-      return {
-        success: false,
-        message: "Maximum stock reached.",
-      };
+      return { success: false };
     }
 
     setCart((previous) => {
@@ -148,8 +184,9 @@ export function ShopProvider({ children }) {
           item._id === product._id
             ? {
                 ...item,
-                ...product,
-                quantity: item.quantity + requestedQuantity,
+                ...latestProduct,
+                quantity:
+                  item.quantity + requestedQuantity,
               }
             : item
         );
@@ -158,81 +195,113 @@ export function ShopProvider({ children }) {
       return [
         ...previous,
         {
-          ...product,
+          ...latestProduct,
           quantity: requestedQuantity,
         },
       ];
     });
 
-    showToast(`${product.name} added to cart!`);
+    showToast(
+      `${latestProduct.name} added to cart!`
+    );
 
-    return {
-      success: true,
-      message: "Added to cart!",
-    };
+    return { success: true };
   };
 
-  // Update cart quantity
+  // Update cart quantity according to available stock.
   const updateQuantity = (productId, change) => {
-    const product = cart.find(
+    const cartItem = cart.find(
       (item) => item._id === productId
     );
 
-    if (!product) return;
+    if (!cartItem) return;
 
-    const newQuantity = product.quantity + Number(change);
+    const latestProduct = products.find(
+      (item) => item._id === productId
+    );
+
+    const availableStock = Number(
+      latestProduct?.stock ??
+        cartItem.stock ??
+        0
+    );
+
+    const newQuantity =
+      cartItem.quantity + Number(change);
 
     if (newQuantity < 1) {
       removeFromCart(productId);
       return;
     }
 
-    if (newQuantity > product.stock) {
-      showToast("Maximum available stock reached.", "error");
+    if (availableStock <= 0) {
+      showToast(
+        "Sorry! This product is currently out of stock.",
+        "error"
+      );
+
+      return;
+    }
+
+    if (newQuantity > availableStock) {
+      showToast(
+        `Only ${availableStock} units are currently available.`,
+        "error"
+      );
+
       return;
     }
 
     setCart((previous) =>
       previous.map((item) =>
         item._id === productId
-          ? { ...item, quantity: newQuantity }
+          ? {
+              ...item,
+              stock: availableStock,
+              quantity: newQuantity,
+            }
           : item
       )
     );
   };
 
-  // Remove product from cart
   const removeFromCart = (productId) => {
     setCart((previous) =>
-      previous.filter((item) => item._id !== productId)
+      previous.filter(
+        (item) => item._id !== productId
+      )
     );
 
     showToast("Product removed from cart.");
   };
 
-  // Clear cart after successful order
   const clearCart = () => {
     setCart([]);
   };
 
-  // Add or remove wishlist product
   const toggleWishlist = (productId) => {
     const exists = wishlist.some(
       (item) =>
-        (typeof item === "string" ? item : item?._id) === productId
+        (typeof item === "string"
+          ? item
+          : item?._id) === productId
     );
 
     setWishlist((previous) =>
       exists
         ? previous.filter(
             (item) =>
-              (typeof item === "string" ? item : item?._id) !== productId
+              (typeof item === "string"
+                ? item
+                : item?._id) !== productId
           )
         : [...previous, productId]
     );
 
     showToast(
-      exists ? "Removed from wishlist." : "Added to wishlist!"
+      exists
+        ? "Removed from wishlist."
+        : "Added to wishlist!"
     );
   };
 
@@ -240,31 +309,37 @@ export function ShopProvider({ children }) {
     setWishlist((previous) =>
       previous.filter(
         (item) =>
-          (typeof item === "string" ? item : item?._id) !== productId
+          (typeof item === "string"
+            ? item
+            : item?._id) !== productId
       )
     );
 
     showToast("Removed from wishlist.");
   };
 
-  // Cart calculations
   const cartCount = cart.reduce(
-    (total, item) => total + Number(item.quantity || 0),
+    (total, item) =>
+      total + Number(item.quantity || 0),
     0
   );
 
   const cartTotal = cart.reduce(
     (total, item) =>
-      total + Number(item.price || 0) * Number(item.quantity || 0),
+      total +
+      Number(item.price || 0) *
+        Number(item.quantity || 0),
     0
   );
 
-  // Products saved in wishlist
-  const wishlistProducts = products.filter((product) =>
-    wishlist.some(
-      (item) =>
-        (typeof item === "string" ? item : item?._id) === product._id
-    )
+  const wishlistProducts = products.filter(
+    (product) =>
+      wishlist.some(
+        (item) =>
+          (typeof item === "string"
+            ? item
+            : item?._id) === product._id
+      )
   );
 
   const value = {
@@ -272,22 +347,18 @@ export function ShopProvider({ children }) {
     loading,
     error,
     fetchProducts,
-
     cart,
     wishlist,
     wishlistProducts,
     cartCount,
     cartTotal,
-
     notification,
     showToast,
     setNotification,
-
     addToCart,
     updateQuantity,
     removeFromCart,
     clearCart,
-
     toggleWishlist,
     removeFromWishlist,
   };
@@ -303,7 +374,9 @@ export function useShop() {
   const context = useContext(ShopContext);
 
   if (!context) {
-    throw new Error("useShop must be used inside ShopProvider");
+    throw new Error(
+      "useShop must be used inside ShopProvider"
+    );
   }
 
   return context;

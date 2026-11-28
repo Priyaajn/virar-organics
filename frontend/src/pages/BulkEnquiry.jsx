@@ -1,7 +1,7 @@
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import { CheckCircle, Leaf, Send } from "lucide-react";
+import { CheckCircle, Leaf, Send, XCircle, X } from "lucide-react";
 import API from "../services/api";
 
 const initialForm = {
@@ -18,9 +18,27 @@ export default function BulkEnquiry() {
   const [loading, setLoading] = useState(false);
   const [success, setSuccess] = useState(false);
   const [error, setError] = useState("");
+  const [toast, setToast] = useState(null);
+
+  useEffect(() => {
+    if (!toast) return;
+
+    const timer = window.setTimeout(() => {
+      setToast(null);
+    }, 3500);
+
+    return () => window.clearTimeout(timer);
+  }, [toast]);
+
+  const showToast = (type, message) => {
+    setToast({ type, message });
+  };
 
   const handleChange = (event) => {
-    setForm({ ...form, [event.target.name]: event.target.value });
+    setForm({
+      ...form,
+      [event.target.name]: event.target.value,
+    });
     setError("");
   };
 
@@ -31,11 +49,16 @@ export default function BulkEnquiry() {
 
     if (!/^\d{10}$/.test(form.phone)) {
       setError("Please enter a valid 10-digit phone number.");
+      showToast("error", "Please enter a valid 10-digit phone number.");
       return;
     }
 
-    if (!Number.isInteger(Number(form.quantity)) || Number(form.quantity) < 1) {
+    if (
+      !Number.isInteger(Number(form.quantity)) ||
+      Number(form.quantity) < 1
+    ) {
       setError("Please enter a valid quantity.");
+      showToast("error", "Please enter a valid quantity.");
       return;
     }
 
@@ -50,12 +73,24 @@ export default function BulkEnquiry() {
       if (response.data.success) {
         setSuccess(true);
         setForm(initialForm);
+
+        showToast(
+          "success",
+          "Your bulk enquiry has been submitted successfully!"
+        );
+      } else {
+        throw new Error(
+          response.data.message || "Unable to submit your enquiry."
+        );
       }
     } catch (err) {
-      setError(
+      const message =
         err.response?.data?.message ||
-          "Unable to submit your enquiry. Please try again."
-      );
+        err.message ||
+        "Unable to submit your enquiry. Please try again.";
+
+      setError(message);
+      showToast("error", message);
     } finally {
       setLoading(false);
     }
@@ -63,6 +98,36 @@ export default function BulkEnquiry() {
 
   return (
     <div className="min-h-screen bg-[#f7faf5] px-4 py-12">
+      {/* Toast notification */}
+      {toast && (
+        <div
+          role="alert"
+          className={`fixed right-5 top-24 z-[100] flex max-w-sm items-start gap-3 rounded-xl border p-4 shadow-xl ${
+            toast.type === "success"
+              ? "border-green-200 bg-white text-green-800"
+              : "border-red-200 bg-white text-red-700"
+          }`}
+        >
+          {toast.type === "success" ? (
+            <CheckCircle className="mt-0.5 shrink-0" size={21} />
+          ) : (
+            <XCircle className="mt-0.5 shrink-0" size={21} />
+          )}
+
+          <p className="flex-1 text-sm font-medium">
+            {toast.message}
+          </p>
+
+          <button
+            type="button"
+            onClick={() => setToast(null)}
+            aria-label="Close notification"
+          >
+            <X size={17} />
+          </button>
+        </div>
+      )}
+
       <div className="mx-auto max-w-3xl">
         <div className="mb-8 text-center">
           <Link
@@ -87,10 +152,15 @@ export default function BulkEnquiry() {
           {success && (
             <div className="mb-6 flex items-start gap-3 rounded-xl bg-green-50 p-4 text-green-800">
               <CheckCircle className="mt-1 shrink-0" />
+
               <div>
-                <p className="font-semibold">Enquiry submitted successfully!</p>
+                <p className="font-semibold">
+                  Enquiry submitted successfully!
+                </p>
+
                 <p className="mt-1 text-sm">
-                  Our sales team will contact you soon.
+                  Thank you for contacting Virar Organics. Our sales team will
+                  contact you soon.
                 </p>
               </div>
             </div>
@@ -123,6 +193,7 @@ export default function BulkEnquiry() {
                   onChange={handleChange}
                   placeholder="10-digit mobile number"
                   maxLength={10}
+                  pattern="[0-9]{10}"
                   required
                   className="field"
                 />
